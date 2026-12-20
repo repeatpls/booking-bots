@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Запис онлайн</title>
+<meta name="description" content="Онлайн-запис: оберіть послугу, майстра й вільний час.">
+<meta name="theme-color" content="#E9DFC9">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bitter:wght@500;600&family=Commissioner:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Сторінка закладу zapys. Дизайн — шаблон ЛЕЗО «Класика», тема «Цирульня».
+   Усі дані (послуги, ціни, майстри, вільні години) — з бази бота цього закладу. */
+:root{--bg:#E9DFC9;--card:#F2EADA;--card2:#E2D6BD;--ink:#241C14;--dim:#5E4E3C;--line:#D3C5A8;
+  --acc:#1E3D31;--acc2:#2A5242;--onacc:#F2EADA;--bad:#9E2B1F;--ok:#1E6B45;--r:4px}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'Commissioner',system-ui,-apple-system,'Segoe UI',sans-serif}
+a{color:var(--acc)}
+.dsp{font-family:'Bitter',Georgia,serif;font-weight:500;letter-spacing:-.02em;line-height:1.12;margin:0}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+.muted{color:var(--dim)}
+button{font:inherit;color:inherit}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:12px 22px;border:0;border-radius:var(--r);
+  background:var(--acc);color:var(--onacc);font-weight:600;cursor:pointer;text-decoration:none;transition:transform .1s ease-out,background .15s}
+.btn:hover{background:var(--acc2)}.btn:active{transform:scale(.97)}
+.btn[disabled]{opacity:.45;cursor:not-allowed;transform:none}
+.btn2{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:12px 20px;border:1px solid var(--dim);border-radius:var(--r);
+  background:transparent;color:var(--ink);font-weight:500;cursor:pointer;text-decoration:none}
+.btn2:hover{border-color:var(--ink)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+/* шапка */
+.top{position:sticky;top:0;z-index:5;background:rgba(233,223,201,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:12px;min-height:62px}
+.logo{flex:1;font-family:'Bitter',Georgia,serif;font-weight:600;font-size:18px;letter-spacing:.1em}
+.logo small{display:block;font-family:'Commissioner',sans-serif;font-weight:400;font-size:11px;letter-spacing:0;color:var(--dim)}
+
+/* перший екран */
+.hero{position:relative;height:300px;background:#3a3128 center/cover no-repeat;margin:0 -20px}
+.herocard{position:relative;background:var(--bg);margin:-60px 0 0;padding:24px 22px 26px;border-top:3px solid var(--acc);max-width:620px}
+.herocard h1{font-size:32px;margin-bottom:10px}
+.cta{display:flex;flex-direction:column;gap:10px;margin-top:20px}
+.free{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px;font-size:14px}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:var(--r);padding:8px 12px;min-height:40px;cursor:pointer}
+.chip:hover{border-color:var(--dim)}
+.chip.on{background:var(--acc);border-color:var(--acc);color:var(--onacc);font-weight:600}
+.chip[disabled]{opacity:.4;cursor:not-allowed}
+
+.sec{padding:52px 0 0}
+.sec h2{font-size:28px;margin-bottom:8px}
+.lead{font-size:15px;color:var(--dim);margin:0 0 20px;max-width:58ch}
+
+/* послуги */
+.plate{background:var(--acc);color:var(--onacc);padding:24px 20px;border-radius:var(--r)}
+.plate h2{color:var(--onacc)}
+.plate .lead{color:var(--onacc);opacity:.82}
+.svc{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-top:1px solid rgba(242,234,218,.22);
+  padding:14px 0;color:var(--onacc);cursor:pointer}
+.svc:first-of-type{border-top:0}
+.svc .n{flex:1;min-width:0}.svc .n small{display:block;opacity:.7;font-size:13px}
+.svc .p{font-weight:600;white-space:nowrap}
+.svc:hover .n{text-decoration:underline}
+
+/* майстри */
+.team{display:grid;grid-template-columns:1fr;gap:14px}
+.m{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:flex;gap:14px;align-items:flex-start}
+.m img,.m .ini{width:72px;height:72px;flex:none;border-radius:var(--r);object-fit:cover;background:var(--card2)}
+.m .ini{display:flex;align-items:center;justify-content:center;font-family:'Bitter',serif;font-size:28px;color:var(--acc)}
+.m h3{margin:0;font-size:18px;font-family:'Bitter',serif;font-weight:500}
+.m .role{font-size:13px;color:var(--dim)}
+.m p{margin:8px 0 0;font-size:14px;color:var(--dim)}
+.m .days{font-size:13px;margin-top:8px}
+
+/* контакти */
+.cont{white-space:pre-line;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px;font-size:15px}
+
+/* запис */
+.book{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px}
+.step{border-top:1px solid var(--line);padding:16px 0}
+.step:first-child{border-top:0;padding-top:0}
+.step h3{margin:0 0 10px;font-size:15px;font-weight:600}
+.step h3 span{display:inline-flex;width:24px;height:24px;border-radius:50%;background:var(--acc);color:var(--onacc);font-size:12px;align-items:center;justify-content:center;margin-right:8px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.days{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+.day{flex:none;width:62px;border:1px solid var(--line);background:var(--bg);border-radius:var(--r);padding:8px 4px;text-align:center;cursor:pointer;line-height:1.25}
+.day b{display:block;font-size:18px}.day small{font-size:11px;color:var(--dim)}
+.day.on{background:var(--acc);border-color:var(--acc);color:var(--onacc)}.day.on small{color:var(--onacc)}
+.day[disabled]{opacity:.35;cursor:not-allowed}
+label{display:block;font-size:13px;color:var(--dim);margin:12px 0 6px}
+input,textarea{width:100%;font:inherit;font-size:16px;padding:12px 13px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);color:var(--ink)}
+input:focus,textarea:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 2px rgba(30,61,49,.2)}
+.phone{display:flex;align-items:center;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)}
+.phone span{padding:0 0 0 13px;color:var(--dim)}
+.phone input{border:0;box-shadow:none !important;background:transparent}
+.phone:focus-within{border-color:var(--acc);box-shadow:0 0 0 2px rgba(30,61,49,.2)}
+.err{color:var(--bad);font-size:14px;margin-top:10px}
+.sum{background:var(--bg);border-radius:var(--r);padding:12px 14px;margin-top:14px;font-size:15px}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.done{text-align:center;padding:10px 0}
+.done .ok{width:56px;height:56px;border-radius:50%;background:var(--ok);color:#fff;display:flex;align-items:center;justify-content:center;font-size:28px;margin:0 auto 12px}
+.empty{font-size:14px;color:var(--dim);padding:6px 0}
+.foot{margin-top:64px;padding:28px 0 40px;border-top:1px solid var(--line);font-size:13px;color:var(--dim)}
+.load{padding:80px 0;text-align:center;color:var(--dim)}
+
+@media (min-width:700px){
+  .wrap{padding:0 32px}.hero{height:420px;margin:0 -32px}
+  .herocard{margin-top:-96px;padding:32px 36px 36px}.herocard h1{font-size:40px}
+  .cta{flex-direction:row}
+  .team{grid-template-columns:1fr 1fr}
+  .plate{padding:38px}
+  .sec h2{font-size:32px}
+}
+@media (min-width:1000px){
+  .hero{height:500px}.herocard{margin-top:-128px}.herocard h1{font-size:46px}
+  .team{grid-template-columns:repeat(3,1fr)}
+  .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}
+}
+@media (prefers-reduced-motion:reduce){.btn{transition:none}.btn:active{transform:none}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div class="logo" id="logo">…<small id="kind"></small></div>
+  <a class="btn" href="#zapys" style="min-height:42px;padding:8px 16px">Записатися</a>
+</div></header>
+
+<main class="wrap" id="app"><div class="load">Завантажуємо…</div></main>
+
+<script>
+(function () {
+  "use strict";
+  var BASE = location.pathname.replace(/\/?$/, "/");
+  var DW = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"];
+  var MON = ["січня","лютого","березня","квітня","травня","червня","липня","серпня","вересня","жовтня","листопада","грудня"];
+  var KIND = { barbershop: "барбершоп", salon: "салон краси", tattoo: "тату-студія", avtoservis: "автосервіс" };
+  var I = null, S = { svc: "", master: "", day: "", time: "", days: {}, free: [], busy: false, done: null, err: "" };
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (t) { return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  var digits = function (t) { var d = String(t || "").replace(/\D/g, ""); return d ? +d : 0; };
+  var money = function (n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " ₴"; };
+
+  function api(path, body) {
+    var o = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+    return fetch(BASE + path, o).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { j._code = r.status; return j; });
+    });
+  }
+  function range(sv) {
+    var p = Object.keys(sv.by || {}).map(function (k) { return digits(sv.by[k]); }).filter(Boolean);
+    if (!p.length) return sv.price || "";
+    var lo = Math.min.apply(null, p), hi = Math.max.apply(null, p);
+    return lo === hi ? money(lo) : money(lo) + " – " + money(hi);
+  }
+  function daysTxt(wd) {
+    if (!wd || !wd.length) return "";
+    var s = wd.slice().sort(), runs = [], a = s[0], b = s[0];
+    for (var i = 1; i <= s.length; i++) {
+      if (s[i] === b + 1) b = s[i];
+      else { runs.push(a === b ? DW[a] : DW[a] + "–" + DW[b]); a = b = s[i]; }
+    }
+    return runs.join(", ");
+  }
+  function svcOf(id) { return (I.services || []).filter(function (x) { return x.id === id; })[0]; }
+  function mOf(id) { return (I.masters || []).filter(function (x) { return x.id === id; })[0]; }
+
+  // ── перший показ ──────────────────────────────────────────────
+  api("info").then(function (j) {
+    if (j._code !== 200) { $("app").innerHTML = '<div class="load">Сторінку не знайдено.</div>'; return; }
+    I = j;
+    document.title = I.business + " — запис онлайн";
+    $("logo").firstChild.nodeValue = I.business;
+    $("kind").textContent = KIND[I.niche] || "запис онлайн";
+    render();
+    loadDays();
+  }).catch(function () { $("app").innerHTML = '<div class="load">Немає звʼязку із сервером. Спробуйте оновити сторінку.</div>'; });
+
+  function render() {
+    var prices = (I.services || []).map(function (s) { return digits((Object.keys(s.by || {}).map(function (k) { return s.by[k]; }).sort(function (a, b) { return digits(a) - digits(b); })[0]) || s.price); }).filter(Boolean);
+    var from = prices.length ? "Від " + money(Math.min.apply(null, prices)) + ". " : "";
+    var h = "";
+    h += '<div class="hero" role="img" aria-label="Фото закладу" style="' + (I.cover ? "background-image:url(" + esc(BASE + I.cover) + ")" : "") + '"></div>';
+    h += '<section class="herocard"><h1 class="dsp">' + esc(I.business) + '</h1>';
+    h += '<p class="muted" style="margin:0">' + esc(from) + "Графік: " + esc(daysTxt(I.workdays)) + ", " + esc(I.from) + "–" + esc(I.to) + '.</p>';
+    h += '<div class="cta"><a class="btn" href="#zapys">Записатися</a>';
+    if (I.bot) h += '<a class="btn2" href="https://t.me/' + esc(I.bot) + '" target="_blank" rel="noopener">Записатися в Telegram</a>';
+    h += '</div><div class="free" id="near"></div></section>';
+
+    h += '<div class="two">';
+    h += '<section class="sec"><div class="plate"><h2 class="dsp">Послуги</h2><p class="lead">Натисніть послугу — далі оберете майстра, день і час.</p>';
+    (I.services || []).forEach(function (s) {
+      h += '<button type="button" class="svc" data-svc="' + esc(s.id) + '"><span class="n">' + esc(s.name) + '<small>приблизно ' + esc(s.minutes) + ' хв</small></span><span class="p">' + esc(range(s)) + '</span></button>';
+    });
+    if (I.time_note) h += '<p style="font-size:13px;opacity:.75;margin:14px 0 0">' + esc(I.time_note) + '</p>';
+    h += '</div></section>';
+
+    h += '<section class="sec" id="zapys"><h2 class="dsp">Запис</h2><p class="lead">Займе хвилину, без дзвінків.</p><div class="book" id="book"></div></section>';
+    h += '</div>';
+
+    if ((I.masters || []).length) {
+      h += '<section class="sec"><h2 class="dsp">Майстри</h2><p class="lead">У кожного свої години й ціни.</p><div class="team">';
+      I.masters.forEach(function (m) {
+        h += '<article class="m">' + (m.photo ? '<img src="' + esc(BASE + m.photo) + '" alt="' + esc(m.name) + '" loading="lazy">' : '<div class="ini" aria-hidden="true">' + esc((m.name || "?").charAt(0)) + '</div>');
+        h += '<div><h3>' + esc(m.name) + '</h3><div class="role">' + esc(m.role) + '</div>' + (m.about ? '<p>' + esc(m.about) + '</p>' : "");
+        h += '<div class="days">' + esc(daysTxt(m.workdays)) + " · " + esc(m.from) + "–" + esc(m.to) + '</div>';
+        h += '<button type="button" class="btn2" style="margin-top:12px;min-height:40px;padding:8px 14px" data-master="' + esc(m.id) + '" aria-label="Записатися до майстра ' + esc(m.name) + '">Записатися</button></div></article>';
+      });
+      h += '</div></section>';
+    }
+    if (I.contacts) h += '<section class="sec"><h2 class="dsp">Контакти</h2><div class="cont">' + esc(I.contacts) + '</div></section>';
+    h += '<footer class="foot">Запис працює на <b>zapys</b>' + (I.bot ? ' · також у Telegram: <a href="https://t.me/' + esc(I.bot) + '" target="_blank" rel="noopener">@' + esc(I.bot) + '</a>' : "") + '</footer>';
+    $("app").innerHTML = h;
+
+    $("app").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-svc],[data-master],[data-day],[data-time],[data-pick],[data-near],#send,#again");
+      if (!b) return;
+      if (b.dataset.svc) { S.svc = b.dataset.svc; if (S.master && !canDo(S.master, S.svc)) S.master = ""; reset(); go(); }
+      else if (b.dataset.master != null && b.hasAttribute("data-master")) { S.master = b.dataset.master; if (S.svc && !canDo(S.master, S.svc)) S.svc = ""; reset(); go(); }
+      else if (b.dataset.day) { S.day = b.dataset.day; S.time = ""; loadFree(); }
+      else if (b.dataset.time) { S.time = b.dataset.time; S.err = ""; drawBook(); var nm = $("nm"); if (nm) nm.focus(); }
+      else if (b.dataset.near) { S.svc = S.svc || (I.services[0] || {}).id; var p = b.dataset.near.split("|"); S.day = p[0]; S.time = ""; loadFree(p[1]); go(); }
+      else if (b.id === "send") send();
+      else if (b.id === "again") { S = { svc: "", master: "", day: "", time: "", days: {}, free: [], busy: false, done: null, err: "" }; drawBook(); loadDays(); }
+    });
+    drawBook();
+  }
+  function canDo(mid, sid) { var s = svcOf(sid); return !s || !mid || (s.masters || []).indexOf(mid) >= 0; }
+  function reset() { S.day = ""; S.time = ""; S.free = []; S.err = ""; drawBook(); loadDays(); }
+  function go() { var z = $("zapys"); if (z) z.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }
+
+  function loadDays() {
+    var q = "days" + (S.svc ? "?s=" + encodeURIComponent(S.svc) + (S.master ? "&m=" + encodeURIComponent(S.master) : "") : (S.master ? "?m=" + encodeURIComponent(S.master) : ""));
+    api(q).then(function (j) {
+      S.days = j.days || {};
+      if (!S.day) drawBook(); else drawBook();
+      nearFree();
+    });
+  }
+  function loadFree(wantTime) {
+    S.free = []; drawBook();
+    var q = "free?d=" + S.day + (S.svc ? "&s=" + encodeURIComponent(S.svc) : "") + (S.master ? "&m=" + encodeURIComponent(S.master) : "");
+    api(q).then(function (j) {
+      S.free = j.free || [];
+      if (wantTime && S.free.some(function (x) { return x.times.indexOf(wantTime) >= 0; })) S.time = wantTime;
+      drawBook();
+    });
+  }
+  // найближчі вільні години — у картці першого екрана
+  function nearFree() {
+    var el = $("near"); if (!el || el.dataset.done) return;
+    var ds = Object.keys(S.days).sort().slice(0, 2);
+    if (!ds.length) return;
+    el.dataset.done = "1";
+    Promise.all(ds.map(function (d) { return api("free?d=" + d).then(function (j) { return { d: d, f: j.free || [] }; }); })).then(function (all) {
+      var out = [];
+      all.forEach(function (x) {
+        var t = {}; x.f.forEach(function (m) { m.times.forEach(function (h) { t[h] = 1; }); });
+        Object.keys(t).sort().forEach(function (h) { if (out.length < 3) out.push([x.d, h]); });
+      });
+      if (!out.length) return;
+      var today = I.today, h = '<span class="muted">Найближче вільне</span>';
+      out.forEach(function (o) {
+        var dt = new Date(o[0] + "T00:00"), w = o[0] === today ? "сьогодні" : dayWord(o[0]);
+        h += '<button type="button" class="chip" data-near="' + o[0] + "|" + o[1] + '">' + w + " " + o[1] + '</button>';
+      });
+      el.innerHTML = h;
+    });
+  }
+  function dayWord(iso) {
+    var t = new Date(I.today + "T00:00"), d = new Date(iso + "T00:00"), k = Math.round((d - t) / 864e5);
+    return k === 1 ? "завтра" : DW[(d.getDay() + 6) % 7].toLowerCase();
+  }
+
+  // ── форма запису ──────────────────────────────────────────────
+  function drawBook() {
+    var el = $("book"); if (!el) return;
+    if (S.done) {
+      var d = S.done;
+      el.innerHTML = '<div class="done" role="status"><div class="ok" aria-hidden="true">✓</div><h3 class="dsp" style="font-size:24px">Ви записані</h3>'
+        + '<p>' + esc(d.when) + (d.master ? " · " + esc(d.master) : "") + "<br>" + esc(d.svc) + (d.price ? " · " + esc(d.price) : "") + '</p>'
+        + (d.link ? '<p class="muted" style="font-size:14px">Щоб отримати нагадування й мати змогу перенести запис, відкрийте його в Telegram:</p><p><a class="btn" href="' + esc(d.link) + '" target="_blank" rel="noopener">Отримувати нагадування в Telegram</a></p>' : "")
+        + '<button type="button" class="btn2" id="again">Записатися ще раз</button></div>';
+      return;
+    }
+    var h = "";
+    // 1 послуга
+    h += '<div class="step"><h3><span>1</span>Послуга</h3><div class="row">';
+    (I.services || []).forEach(function (s) {
+      var dis = S.master && !canDo(S.master, s.id);
+      h += '<button type="button" class="chip' + (S.svc === s.id ? " on" : "") + '" data-svc="' + esc(s.id) + '"' + (dis ? " disabled" : "") + ' aria-pressed="' + (S.svc === s.id) + '">' + esc(s.name) + '</button>';
+    });
+    h += '</div></div>';
+    // 2 майстер
+    if ((I.masters || []).length) {
+      h += '<div class="step"><h3><span>2</span>Майстер</h3><div class="row">';
+      h += '<button type="button" class="chip' + (!S.master ? " on" : "") + '" data-master="" aria-pressed="' + (!S.master) + '">Будь-хто вільний</button>';
+      I.masters.forEach(function (m) {
+        var sv = svcOf(S.svc), dis = S.svc && !canDo(m.id, S.svc), p = sv && sv.by && sv.by[m.id] ? " · " + sv.by[m.id] : "";
+        h += '<button type="button" class="chip' + (S.master === m.id ? " on" : "") + '" data-master="' + esc(m.id) + '"' + (dis ? " disabled" : "") + ' aria-pressed="' + (S.master === m.id) + '">' + esc(m.name) + esc(p) + '</button>';
+      });
+      h += '</div></div>';
+    }
+    var n3 = (I.masters || []).length ? 3 : 2;
+    // 3 день
+    h += '<div class="step"><h3><span>' + n3 + '</span>День</h3>';
+    if (!S.svc) h += '<div class="empty">Спершу оберіть послугу.</div>';
+    else {
+      var keys = Object.keys(S.days).sort().slice(0, 21);
+      if (!keys.length) h += '<div class="empty">Найближчими днями вільних годин немає. Напишіть нам у Telegram — підберемо час.</div>';
+      else {
+        h += '<div class="days">';
+        keys.forEach(function (k) {
+          var d = new Date(k + "T00:00");
+          h += '<button type="button" class="day' + (S.day === k ? " on" : "") + '" data-day="' + k + '" aria-pressed="' + (S.day === k) + '"><small>' + (k === I.today ? "сьог." : DW[(d.getDay() + 6) % 7]) + '</small><b>' + d.getDate() + '</b><small>' + S.days[k] + ' вільн.</small></button>';
+        });
+        h += '</div>';
+      }
+    }
+    h += '</div>';
+    // 4 час
+    h += '<div class="step"><h3><span>' + (n3 + 1) + '</span>Час</h3>';
+    if (!S.day) h += '<div class="empty">Оберіть день.</div>';
+    else {
+      var t = {}; S.free.forEach(function (m) { m.times.forEach(function (x) { t[x] = 1; }); });
+      var ts = Object.keys(t).sort();
+      if (!ts.length) h += '<div class="empty">Завантажуємо вільні години…</div>';
+      else { h += '<div class="row">'; ts.forEach(function (x) { h += '<button type="button" class="chip' + (S.time === x ? " on" : "") + '" data-time="' + x + '" aria-pressed="' + (S.time === x) + '">' + x + '</button>'; }); h += '</div>'; }
+    }
+    h += '</div>';
+    // 5 контакти
+    if (S.time) {
+      var sv = svcOf(S.svc), who = S.master ? mOf(S.master) : null;
+      var dd = new Date(S.day + "T00:00");
+      h += '<div class="step"><h3><span>' + (n3 + 2) + '</span>Ваші дані</h3>';
+      h += '<div class="sum">' + esc(sv ? sv.name : "") + " · " + DW[(dd.getDay() + 6) % 7].toLowerCase() + ", " + dd.getDate() + " " + MON[dd.getMonth()] + ", " + esc(S.time) + (who ? " · " + esc(who.name) : "") + '</div>';
+      h += '<label for="nm">Імʼя</label><input id="nm" autocomplete="name" maxlength="80" value="' + esc(S.nm || "") + '">';
+      h += '<label for="ph">Телефон</label><div class="phone"><span>+380</span><input id="ph" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="97 111 22 33" maxlength="13" value="' + esc(S.ph || "") + '"></div>';
+      h += '<label for="cm">Коментар, якщо треба</label><textarea id="cm" rows="2" maxlength="500">' + esc(S.cm || "") + '</textarea>';
+      h += '<div class="hp" aria-hidden="true"><label for="ws">Не заповнюйте</label><input id="ws" tabindex="-1" autocomplete="off"></div>';
+      if (S.err) h += '<div class="err" role="alert">' + esc(S.err) + '</div>';
+      h += '<button type="button" class="btn" id="send" style="width:100%;margin-top:16px"' + (S.busy ? " disabled" : "") + '>' + (S.busy ? "Записуємо…" : "Записатися") + '</button>';
+      h += '<p class="muted" style="font-size:12px;margin:10px 0 0">Телефон бачить лише заклад — щоб звʼязатися, якщо щось зміниться.</p></div>';
+    }
+    el.innerHTML = h;
+  }
+  function send() {
+    S.nm = ($("nm") || {}).value || ""; S.ph = ($("ph") || {}).value || ""; S.cm = ($("cm") || {}).value || "";
+    var d = S.ph.replace(/\D/g, "");
+    if (S.nm.trim().length < 2) { S.err = "Вкажіть імʼя."; return drawBook(); }
+    if (d.length !== 9) { S.err = "Перевірте телефон: 9 цифр після +380."; return drawBook(); }
+    S.busy = true; S.err = ""; drawBook();
+    api("book", { service: S.svc, master: S.master, day: S.day, time: S.time, name: S.nm.trim(), phone: "+380" + d, comment: S.cm.trim(), website: ($("ws") || {}).value || "" })
+      .then(function (j) {
+        S.busy = false;
+        if (j._code === 200 && j.ok) {
+          var dd = new Date(S.day + "T00:00");
+          S.done = { when: DW[(dd.getDay() + 6) % 7].toLowerCase() + ", " + dd.getDate() + " " + MON[dd.getMonth()] + ", " + S.time,
+            master: j.master, svc: (svcOf(S.svc) || {}).name, price: j.price, link: j.link };
+          drawBook(); return;
+        }
+        S.err = j.error || "Не вдалося записати. Спробуйте ще раз.";
+        if (j._code === 409) { S.time = ""; loadFree(); }
+        drawBook();
+      }).catch(function () { S.busy = false; S.err = "Немає звʼязку. Перевірте інтернет і спробуйте ще раз."; drawBook(); });
+  }
+})();
+</script>
+</body>
+</html>

@@ -74,6 +74,20 @@ ok([x["id"] for x in j["free"]] == ["oleh"], "бороду робить лише
 c, j, h = call("/lezo/site/days?s=cut")
 ok(c == 200 and TOM in j["days"], "дні з вільними годинами")
 
+print("— сторінка й фото")
+open(os.path.join(W, "site.html"), "w").write("<!doctype html><title>site</title>")
+req = urllib.request.urlopen(BASE + "/lezo/site/", timeout=10)
+ok(req.status == 200 and b"site" in req.read(), "сторінка закладу віддається")
+try:
+    urllib.request.urlopen(BASE + "/closed/site/", timeout=10); ok(False, "закритий заклад без сторінки")
+except urllib.error.HTTPError as e:
+    ok(e.code == 404, "закритий заклад без сторінки")
+for bad in ("/lezo/site/img/config.json", "/lezo/site/img/..%2Fconfig.json", "/lezo/site/img/zayavky.db"):
+    try:
+        urllib.request.urlopen(BASE + bad, timeout=10); ok(False, "не віддає " + bad)
+    except urllib.error.HTTPError as e:
+        ok(e.code == 404, "не віддає службові файли: " + bad)
+
 print("— хто може звертатися")
 c, j, h = call("/closed/site/info")
 ok(c == 404, "заклад без увімкненого сайту закритий")

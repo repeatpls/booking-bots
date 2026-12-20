@@ -366,6 +366,45 @@ def site_free(cfg, name, day, sid, mid):
     return out
 
 
+
+def site_text(html):
+    """Текст із розмітки бота: <b>…</b> прибираємо, рядки лишаємо."""
+    return re.sub(r"<[^>]+>", "", str(html or "")).strip()
+
+
+def site_photo_ok(cfg_dir, rel):
+    if not rel or not re.match(r"^[A-Za-z0-9_./-]{1,80}$", rel) or ".." in rel:
+        return False
+    return os.path.isfile(os.path.join(cfg_dir, rel))
+
+
+def site_info(cfg, name, n, horizon):
+    d = os.path.join(CLIENTS, name)
+    ms = []
+    for m in cfg.get("masters") or []:
+        ph = m.get("photo") or ""
+        ms.append({"id": m.get("id"), "name": m.get("name"), "role": m.get("role", ""),
+                   "about": m.get("about", ""),
+                   "workdays": m.get("workdays", cfg.get("workdays", [0, 1, 2, 3, 4])),
+                   "from": m.get("work_start", cfg.get("work_start", "09:00")),
+                   "to": m.get("work_end", cfg.get("work_end", "19:00")),
+                   "photo": ("img/" + ph) if site_photo_ok(d, ph) else ""})
+    return {
+        "business": cfg.get("business", ""),
+        "niche": cfg.get("niche", ""),
+        "greeting": site_text(cfg.get("greeting")),
+        "contacts": site_text(cfg.get("contacts")),
+        "time_note": cfg.get("time_note", ""),
+        "workdays": cfg.get("workdays", [0, 1, 2, 3, 4]),
+        "from": cfg.get("work_start", "09:00"), "to": cfg.get("work_end", "19:00"),
+        "cover": "img/cover.jpg" if site_photo_ok(d, "cover.jpg") else "",
+        "services": [{k: s[k] for k in ("id", "name", "minutes", "price", "by", "masters")}
+                     for s in service_list(cfg)],
+        "masters": ms,
+        "today": n.strftime("%Y-%m-%d"), "horizon": horizon.isoformat(),
+        "bot": setting_of(name, "bot_username")}
+
+
 def month_bounds(ym):
     y, m = int(ym[:4]), int(ym[5:7])
     start = datetime(y, m, 1)
@@ -413,7 +452,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(500, {"error": "page missing"})
 
         if bits[1] == "site":
-            return self.site_get(name, cfg, bits[2] if len(bits) > 2 else "",
+            if len(bits) == 2:
+                return self.site_page(name)
+            if bits[2] == "img":
+                return self.site_img(name, cfg, "/".join(bits[3:]))
+            return self.site_get(name, cfg, bits[2],
                                  urllib.parse.parse_qs(parts.query))
         if bits[1] != "api":
             return self.reply(404, {"error": "not found"})
@@ -695,19 +738,39 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    def site_page(self, name):
+        if not site_enabled(name):
+            return self.reply(404, {"error": "not found"})
+        try:
+            with open(os.path.join(HERE, "site.html"), "rb") as f:
+                return self.reply(200, f.read(), "text/html; charset=utf-8")
+        except OSError:
+            return self.reply(500, {"error": "page missing"})
+
+    def site_img(self, name, cfg, rel):
+        d = os.path.join(CLIENTS, name)
+        if not site_enabled(name) or not site_photo_ok(d, rel) \
+                or not rel.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+            return self.reply(404, {"error": "not found"})
+        ext = rel.lower().rsplit(".", 1)[1]
+        ctype = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[ext]
+        with open(os.path.join(d, rel), "rb") as f:
+            data = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "public, max-age=3600")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
+
     def site_get(self, name, cfg, what, q):
         if not self.site_cors(name):
             return self.reply(404, {"error": "not found"})
         n = now_of(cfg)
         horizon = (n + timedelta(days=free_horizon(cfg))).date()
         if what == "info":
-            return self.reply(200, {
-                "business": cfg.get("business", ""),
-                "services": [{k: s[k] for k in ("id", "name", "minutes", "price", "by", "masters")}
-                             for s in service_list(cfg)],
-                "masters": masters_of(cfg),
-                "today": n.strftime("%Y-%m-%d"), "horizon": horizon.isoformat(),
-                "bot": setting_of(name, "bot_username")})
+            return self.reply(200, site_info(cfg, name, n, horizon))
         sid = (q.get("s") or [""])[0] or None
         if sid and not slots.service_by_id(cfg, sid):
             return self.reply(400, {"error": "Немає такої послуги."})
