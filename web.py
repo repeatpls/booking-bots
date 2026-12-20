@@ -401,6 +401,7 @@ def site_info(cfg, name, n, horizon):
         "services": [{k: s[k] for k in ("id", "name", "minutes", "price", "by", "masters")}
                      for s in service_list(cfg)],
         "masters": ms,
+        "step": slots.step_minutes(cfg),
         "today": n.strftime("%Y-%m-%d"), "horizon": horizon.isoformat(),
         "bot": setting_of(name, "bot_username")}
 
