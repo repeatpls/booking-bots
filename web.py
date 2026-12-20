@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import json
 import math
+import uuid
 import os
 import re
 import sqlite3
@@ -168,6 +169,60 @@ def rows_for(name, since, until):
         conn.close()
 
 
+def service_list(cfg):
+    """Послуги з тривалістю й ціною — для форми додавання запису."""
+    out = []
+    for sv in cfg.get("services", []):
+        who = [m["id"] for m in (cfg.get("masters") or [])
+               if sv["id"] in (m.get("services") or {})]
+        by = {}
+        for m in (cfg.get("masters") or []):
+            p = (m.get("services") or {}).get(sv["id"])
+            if p:
+                by[m["id"]] = str(p)
+        out.append({"id": sv["id"], "name": sv.get("name", ""),
+                    "minutes": int(sv.get("duration")
+                                   or slots.step_minutes(cfg)),
+                    "price": str(sv.get("price", "")),
+                    "by": by, "masters": who})
+    return out
+
+
+def money_digits(text):
+    """Число з ціни: «1 200 ₴» -> 1200. Нема цифр — нуль."""
+    d = re.sub(r"[^\d]", "", str(text or ""))
+    return int(d) if d else 0
+
+
+def price_for(cfg, sid, mid):
+    """Ціна майстра, якщо в нього своя, інакше базова з послуги."""
+    m = slots.master_by_id(cfg, mid) if mid else None
+    if m:
+        p = (m.get("services") or {}).get(sid)
+        if p:
+            return str(p)
+    sv = slots.service_by_id(cfg, sid)
+    return str(sv.get("price", "")) if sv else ""
+
+
+def add_booking(name, row):
+    """Записати в базу клієнта. Повертає номер запису."""
+    path = os.path.join(CLIENTS, name, "zayavky.db")
+    conn = sqlite3.connect(path, timeout=15)
+    try:
+        have = {r[1] for r in conn.execute("PRAGMA table_info(bookings)")}
+        row = {k: v for k, v in row.items() if k in have}
+        keys = list(row)
+        cur = conn.execute(
+            "INSERT INTO bookings(%s) VALUES(%s)"
+            % (",".join(keys), ",".join("?" * len(keys))),
+            [row[k] for k in keys])
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
+
+
 def masters_of(cfg):
     out = []
     for m in cfg.get("masters") or []:
@@ -233,6 +288,84 @@ def free_day(cfg, day_iso, busy, tzinfo, now_dt):
     return out
 
 
+# ─── Запис із сайту (сторінка закладу на zapys) ────────────────────────
+# Сайт не відкривається з Telegram, тож підпису initData тут немає.
+# Тому сайт бачить лише те, що бот і так показує будь-кому: послуги,
+# ціни, вільні години. Чужих імен і телефонів немає ніде.
+# Запис із сайту лягає в ту саму базу з announced=0 — бот сам повідомить
+# групу (announce_tick), а клієнт отримає посилання, щоб прив'язати запис
+# до свого Telegram і отримувати нагадування.
+# Вмикається для закладу окремо: його ім'я має бути в site.json.
+SITE_FILE = os.path.join(HERE, "site.json")
+SITE_HITS = {}                   # ip -> [час спроб запису]
+SITE_MAX = 5                     # записів з однієї адреси
+SITE_WINDOW = 15 * 60            # за 15 хвилин
+
+
+def site_conf():
+    try:
+        with open(SITE_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def site_enabled(name):
+    return name in (site_conf().get("clients") or [])
+
+
+def site_origin_ok(origin):
+    allow = site_conf().get("origins") or ["*"]
+    return "*" in allow or (origin or "") in allow
+
+
+def site_rate_ok(ip):
+    now = time.time()
+    hits = [t for t in SITE_HITS.get(ip, []) if now - t < SITE_WINDOW]
+    if len(hits) >= SITE_MAX:
+        SITE_HITS[ip] = hits
+        return False
+    hits.append(now)
+    SITE_HITS[ip] = hits
+    return True
+
+
+def site_phone(text):
+    """Український мобільний: +380 і 9 цифр. Повертає +380XXXXXXXXX або ''."""
+    d = re.sub(r"[^\d]", "", str(text or ""))
+    if d.startswith("380") and len(d) == 12:
+        return "+" + d
+    if d.startswith("0") and len(d) == 10:
+        return "+38" + d
+    if len(d) == 9:
+        return "+380" + d
+    return ""
+
+
+def site_free(cfg, name, day, sid, mid):
+    """Вільні години дня під послугу: по одному майстру або по всіх, хто її робить."""
+    z, n = tz_of(cfg), now_of(cfg)
+    busy = busy_by_master(cfg, name, day + "T00:00", day + "T23:59")
+    ms = cfg.get("masters") or []
+    if not ms:
+        return [{"id": "", "name": cfg.get("business", ""),
+                 "times": [t[1] for t in slots.free_times(
+                     cfg, day, None, sid, busy.get("", set()), n, z)]}]
+    out = []
+    for m in ms:
+        if mid and m.get("id") != mid:
+            continue
+        if sid and sid not in (m.get("services") or {}):
+            continue
+        times = slots.free_times(cfg, day, m, sid,
+                                 busy.get(m.get("id") or "", set()), n, z)
+        if times:
+            out.append({"id": m.get("id"), "name": m.get("name"),
+                        "price": price_for(cfg, sid, m.get("id")) if sid else "",
+                        "times": [t[1] for t in times]})
+    return out
+
+
 def month_bounds(ym):
     y, m = int(ym[:4]), int(ym[5:7])
     start = datetime(y, m, 1)
@@ -255,6 +388,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        cors = getattr(self, "_cors", "")
+        if cors:
+            self.send_header("Access-Control-Allow-Origin", cors)
+            self.send_header("Vary", "Origin")
         self.end_headers()
         self.wfile.write(data)
 
@@ -275,6 +412,9 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 return self.reply(500, {"error": "page missing"})
 
+        if bits[1] == "site":
+            return self.site_get(name, cfg, bits[2] if len(bits) > 2 else "",
+                                 urllib.parse.parse_qs(parts.query))
         if bits[1] != "api":
             return self.reply(404, {"error": "not found"})
 
@@ -356,6 +496,65 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"rows": rows, "masters": masters_of(cfg),
                                     "only": only})
 
+        if what == "form":
+            # усе, що потрібно формі додавання: послуги, майстри, крок сітки
+            dep = ((cfg.get("payment") or {}).get("deposit") or {})
+            return self.reply(200, {"services": service_list(cfg),
+                                    "masters": masters_of(cfg),
+                                    "step": slots.step_minutes(cfg),
+                                    "deposit": {
+                                        "type": dep.get("type") or "",
+                                        "amount": dep.get("amount") or 0,
+                                        "value": dep.get("value") or 0,
+                                        "round_to": dep.get("round_to") or 1},
+                                    "today": now_of(cfg).strftime("%Y-%m-%d")})
+
+        if what == "freedays":
+            # скільки вільних початків кожного дня місяця
+            # саме в цього майстра і саме під цю послугу
+            ym = (q.get("m") or [now_of(cfg).strftime("%Y-%m")])[0]
+            if not re.match(r"^\d{4}-\d{2}$", ym):
+                return self.reply(400, {"error": "bad month"})
+            sid = (q.get("s") or [""])[0] or None
+            mid = (q.get("master") or [""])[0]
+            m = slots.master_by_id(cfg, mid) if mid else None
+            if mid and m is None:
+                return self.reply(400, {"error": "bad master"})
+            a, b = month_bounds(ym)
+            z, n = tz_of(cfg), now_of(cfg)
+            busy = busy_by_master(cfg, name, a, b).get(mid or "", set())
+            horizon = (n + timedelta(days=free_horizon(cfg))).date()
+            days = {}
+            day = datetime.fromisoformat(a).date()
+            last = datetime.fromisoformat(b).date()
+            while day < last:
+                if n.date() <= day <= horizon:
+                    free = slots.free_times(cfg, day.isoformat(), m, sid,
+                                            busy, n, z)
+                    if free:
+                        days[day.isoformat()] = len(free)
+                day += timedelta(days=1)
+            return self.reply(200, {"month": ym, "days": days,
+                                    "today": n.strftime("%Y-%m-%d"),
+                                    "horizon": horizon.isoformat()})
+
+        if what == "slots":
+            # вільні початки для конкретних дня, майстра і послуги
+            d = (q.get("d") or [""])[0]
+            if not re.match(r"^\d{4}-\d{2}-\d{2}$", d):
+                return self.reply(400, {"error": "bad day"})
+            sid = (q.get("s") or [""])[0] or None
+            mid = (q.get("m") or [""])[0]
+            m = slots.master_by_id(cfg, mid) if mid else None
+            if mid and m is None:
+                return self.reply(400, {"error": "bad master"})
+            z = tz_of(cfg)
+            busy = busy_by_master(cfg, name, d + "T00:00", d + "T23:59")
+            free = slots.free_times(cfg, d, m, sid, busy.get(mid or "", set()),
+                                    now_of(cfg), z)
+            return self.reply(200, {"day": d, "times": [t[1] for t in free],
+                                    "iso": [t[0] for t in free]})
+
         if what == "day":
             d = (q.get("d") or [datetime.now().strftime("%Y-%m-%d")])[0]
             if not re.match(r"^\d{4}-\d{2}-\d{2}$", d):
@@ -368,6 +567,249 @@ class Handler(BaseHTTPRequestHandler):
                                     "masters": masters_of(cfg), "only": only})
 
         return self.reply(404, {"error": "not found"})
+
+    def do_POST(self):
+        """Додавання запису працівником зі сторінки розкладу.
+
+        Пишемо тільки після тих самих перевірок, що й на читання:
+        підпис Telegram і право бачити розклад. Годину звіряємо з
+        базою ще раз — поки людина заповнювала форму, її могли зайняти.
+        """
+        parts = urllib.parse.urlsplit(self.path)
+        bits = [p for p in parts.path.split("/") if p]
+        if len(bits) == 3 and bits[1] == "site" and bits[2] == "book":
+            return self.site_book(bits[0])
+        if len(bits) != 3 or bits[1] != "api" or bits[2] != "add":
+            return self.reply(404, {"error": "not found"})
+        name = bits[0]
+        cfg = client_cfg(name)
+        if not cfg:
+            return self.reply(404, {"error": "not found"})
+
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            size = 0
+        if size <= 0 or size > 64 * 1024:
+            return self.reply(400, {"error": "bad body"})
+        try:
+            body = json.loads(self.rfile.read(size).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return self.reply(400, {"error": "bad json"})
+        if not isinstance(body, dict):
+            return self.reply(400, {"error": "bad json"})
+
+        user = check_init_data(body.get("init") or "", cfg.get("token", ""))
+        if not user:
+            return self.reply(401, {"error": "bad signature"})
+        uid = int(user.get("id") or 0)
+        if not may_see(cfg, name, uid):
+            return self.reply(403, {"error": "Додавати записи може тільки"
+                                             " команда закладу."})
+
+        who = (body.get("name") or "").strip()[:80]
+        phone = (body.get("phone") or "").strip()[:30]
+        if not who:
+            return self.reply(400, {"error": "Вкажіть імʼя клієнта."})
+        if len(re.sub(r"[^\d]", "", phone)) < 9:
+            return self.reply(400, {"error": "Вкажіть телефон."})
+
+        sid = (body.get("service") or "").strip()
+        sv = slots.service_by_id(cfg, sid)
+        if not sv:
+            return self.reply(400, {"error": "Оберіть послугу."})
+        mid = (body.get("master") or "").strip()
+        m = slots.master_by_id(cfg, mid) if mid else None
+        if (cfg.get("masters") or []) and m is None:
+            return self.reply(400, {"error": "Оберіть майстра."})
+        if m is not None and sid not in (m.get("services") or {}):
+            return self.reply(400, {"error": "Цей майстер не робить цю послугу."})
+
+        day = (body.get("day") or "").strip()
+        hhmm = (body.get("time") or "").strip()
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", day) or \
+                not re.match(r"^\d{2}:\d{2}$", hhmm):
+            return self.reply(400, {"error": "Оберіть дату й час."})
+
+        busy = busy_by_master(cfg, name, day + "T00:00", day + "T23:59")
+        free = slots.free_times(cfg, day, m, sid, busy.get(mid or "", set()),
+                                now_of(cfg), tz_of(cfg))
+        want = [iso for iso, label in free if label == hhmm]
+        if not want:
+            return self.reply(409, {"error": "Цю годину вже зайняли або вона"
+                                             " не підходить під цю послугу."})
+
+        price = (body.get("price") or "").strip()[:40] \
+            or price_for(cfg, sid, mid)
+        try:
+            dep = max(0, int(body.get("deposit") or 0))
+        except (TypeError, ValueError):
+            dep = 0
+        full = money_digits(price)
+        if full and dep > full:
+            return self.reply(400, {"error": "Передоплата більша за вартість."})
+
+        # Токен, за яким клієнт відкриє свій запис у боті. Інакше його
+        # ніяк не сповістити: бот не може написати першим.
+        claim = uuid.uuid4().hex[:16]
+        un = (body.get("username") or "").strip().lstrip("@")[:40]
+        comment = (body.get("comment") or "").strip()[:500]
+        n = now_of(cfg)
+        bid = add_booking(name, {
+            "chat_id": 0, "username": un, "service": sv.get("name", ""),
+            "slot": want[0], "name": who, "phone": phone, "comment": comment,
+            "status": "new", "created": n.isoformat(timespec="seconds"),
+            "master_id": mid, "master_name": (m or {}).get("name", ""),
+            "price": price,
+            "minutes": int(sv.get("duration") or slots.step_minutes(cfg)),
+            "paid": 0, "deposit": dep, "discount": 0,
+            "source": (user.get("first_name") or "").strip()
+                      or ("@" + user["username"] if user.get("username")
+                          else "працівник"),
+            "announced": 0, "claim": claim,
+        })
+        me = setting_of(name, "bot_username")
+        return self.reply(200, {
+            "ok": True, "id": bid, "slot": want[0], "deposit": dep,
+            "link": ("https://t.me/%s?start=p-%s" % (me, claim)) if me else ""})
+
+
+    # ─── сайт ──────────────────────────────────────────────────────────
+    def site_cors(self, name):
+        origin = self.headers.get("Origin") or ""
+        if not site_enabled(name) or not site_origin_ok(origin):
+            return False
+        allow = site_conf().get("origins") or ["*"]
+        self._cors = "*" if "*" in allow else origin
+        return True
+
+    def do_OPTIONS(self):
+        bits = [p for p in urllib.parse.urlsplit(self.path).path.split("/") if p]
+        if len(bits) < 2 or bits[1] != "site" or not self.site_cors(bits[0]):
+            return self.reply(404, {"error": "not found"})
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", self._cors)
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def site_get(self, name, cfg, what, q):
+        if not self.site_cors(name):
+            return self.reply(404, {"error": "not found"})
+        n = now_of(cfg)
+        horizon = (n + timedelta(days=free_horizon(cfg))).date()
+        if what == "info":
+            return self.reply(200, {
+                "business": cfg.get("business", ""),
+                "services": [{k: s[k] for k in ("id", "name", "minutes", "price", "by", "masters")}
+                             for s in service_list(cfg)],
+                "masters": masters_of(cfg),
+                "today": n.strftime("%Y-%m-%d"), "horizon": horizon.isoformat(),
+                "bot": setting_of(name, "bot_username")})
+        sid = (q.get("s") or [""])[0] or None
+        if sid and not slots.service_by_id(cfg, sid):
+            return self.reply(400, {"error": "Немає такої послуги."})
+        mid = (q.get("m") or [""])[0]
+        if mid and not slots.master_by_id(cfg, mid):
+            return self.reply(400, {"error": "Немає такого майстра."})
+        if what == "free":
+            d = (q.get("d") or [""])[0]
+            if not re.match(r"^\d{4}-\d{2}-\d{2}$", d):
+                return self.reply(400, {"error": "bad day"})
+            try:
+                dd = datetime.fromisoformat(d).date()
+            except ValueError:
+                return self.reply(400, {"error": "bad day"})
+            if dd < n.date() or dd > horizon:
+                return self.reply(200, {"day": d, "free": []})
+            return self.reply(200, {"day": d, "free": site_free(cfg, name, d, sid, mid)})
+        if what == "days":
+            # скільки вільних початків у кожен із найближчих днів
+            out = {}
+            day = n.date()
+            while day <= horizon and len(out) < 62:
+                c = sum(len(x["times"]) for x in site_free(cfg, name, day.isoformat(), sid, mid))
+                if c:
+                    out[day.isoformat()] = c
+                day += timedelta(days=1)
+            return self.reply(200, {"days": out, "horizon": horizon.isoformat()})
+        return self.reply(404, {"error": "not found"})
+
+    def site_book(self, name):
+        cfg = client_cfg(name)
+        if not cfg or not self.site_cors(name):
+            return self.reply(404, {"error": "not found"})
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            size = 0
+        if size <= 0 or size > 16 * 1024:
+            return self.reply(400, {"error": "bad body"})
+        try:
+            body = json.loads(self.rfile.read(size).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return self.reply(400, {"error": "bad json"})
+        if not isinstance(body, dict):
+            return self.reply(400, {"error": "bad json"})
+        if (body.get("website") or "").strip():
+            # пастка для роботів: людина це поле не бачить
+            return self.reply(200, {"ok": True, "id": 0, "link": ""})
+        ip = (self.headers.get("X-Forwarded-For") or self.client_address[0] or "").split(",")[0].strip()
+        if not site_rate_ok(ip):
+            return self.reply(429, {"error": "Забагато спроб. Спробуйте за 15 хвилин або запишіться в боті."})
+
+        who = (body.get("name") or "").strip()[:80]
+        if len(who) < 2:
+            return self.reply(400, {"error": "Вкажіть ім'я."})
+        phone = site_phone(body.get("phone"))
+        if not phone:
+            return self.reply(400, {"error": "Перевірте телефон: +380 і 9 цифр."})
+        sid = (body.get("service") or "").strip()
+        sv = slots.service_by_id(cfg, sid)
+        if not sv:
+            return self.reply(400, {"error": "Оберіть послугу."})
+        day = (body.get("day") or "").strip()
+        hhmm = (body.get("time") or "").strip()
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", day) or not re.match(r"^\d{2}:\d{2}$", hhmm):
+            return self.reply(400, {"error": "Оберіть дату й час."})
+        mid = (body.get("master") or "").strip()
+        if mid and not slots.master_by_id(cfg, mid):
+            return self.reply(400, {"error": "Оберіть майстра."})
+        # без майстра — перший вільний, хто робить цю послугу в цей час
+        free = site_free(cfg, name, day, sid, mid)
+        pick = None
+        for x in free:
+            if hhmm in x["times"]:
+                pick = x
+                break
+        if not pick:
+            return self.reply(409, {"error": "Цю годину щойно зайняли. Оберіть іншу."})
+        mid = pick["id"] or ""
+        m = slots.master_by_id(cfg, mid) if mid else None
+        busy = busy_by_master(cfg, name, day + "T00:00", day + "T23:59")
+        fr = slots.free_times(cfg, day, m, sid, busy.get(mid, set()), now_of(cfg), tz_of(cfg))
+        want = [iso for iso, label in fr if label == hhmm]
+        if not want:
+            return self.reply(409, {"error": "Цю годину щойно зайняли. Оберіть іншу."})
+        claim = uuid.uuid4().hex[:16]
+        comment = (body.get("comment") or "").strip()[:500]
+        bid = add_booking(name, {
+            "chat_id": 0, "username": "", "service": sv.get("name", ""),
+            "slot": want[0], "name": who, "phone": phone, "comment": comment,
+            "status": "new", "created": now_of(cfg).isoformat(timespec="seconds"),
+            "master_id": mid, "master_name": (m or {}).get("name", ""),
+            "price": price_for(cfg, sid, mid),
+            "minutes": int(sv.get("duration") or slots.step_minutes(cfg)),
+            "paid": 0, "deposit": 0, "discount": 0,
+            "source": "сайт", "announced": 0, "claim": claim,
+        })
+        me = setting_of(name, "bot_username")
+        return self.reply(200, {
+            "ok": True, "id": bid, "slot": want[0],
+            "master": (m or {}).get("name", ""), "price": price_for(cfg, sid, mid),
+            "link": ("https://t.me/%s?start=p-%s" % (me, claim)) if me else ""})
 
 
 def main():

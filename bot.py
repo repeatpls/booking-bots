@@ -287,6 +287,13 @@ def pay_cfg():
     return CFG.get("payment") or {}
 
 
+def has_requisites():
+    """Чи є куди платити: посилання, картка або текст реквізитів."""
+    c = pay_cfg()
+    return bool((c.get("link") or "").strip() or (c.get("card") or "").strip()
+                or (c.get("requisites") or "").strip())
+
+
 def pay_mode():
     """off — вимкнено, link — посилання чи реквізити, invoice — Telegram Payments."""
     mode = (pay_cfg().get("mode") or "off").strip().lower()
@@ -756,6 +763,8 @@ def init_db():
             conn.execute("ALTER TABLE bookings ADD COLUMN minutes INTEGER")
         for col, decl in (("paid", "INTEGER DEFAULT 0"), ("deposit", "INTEGER"),
                           ("discount", "INTEGER DEFAULT 0"),
+                          ("source", "TEXT"), ("announced", "INTEGER DEFAULT 1"),
+                          ("claim", "TEXT"),
                           ("paid_at", "TEXT"), ("pay_mode", "TEXT"),
                           ("rating", "INTEGER"), ("rating_text", "TEXT"),
                           ("asked_at", "TEXT")):
@@ -813,7 +822,7 @@ def save_booking(d, chat_id, username):
         cur = conn.execute(
             "INSERT INTO bookings(chat_id, username, service, slot, name, phone,"
             " comment, created, master_id, master_name, price, minutes,"
-            " discount) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " discount, announced) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
             (chat_id, username, d.get("service_name"), d.get("slot"),
              d.get("name"), d.get("phone"), d.get("comment"),
              now().isoformat(timespec="seconds"),
@@ -1432,6 +1441,13 @@ def screen_days(chat_id, message_id, d, ym=None):
     # Якщо місяць не переданий явно, беремо той, який клієнт гортав останнім.
     if not ym:
         ym = d.get("ym")
+    if not ym:
+        # Наприкінці місяця поточна сітка буває вже порожня: усі дні позаду,
+        # а найближче вікно аж у наступному. Відкриваємо одразу той місяць,
+        # де є що натиснути, щоб людина не гортала наосліп.
+        free = open_days(master_id, sid)
+        if free:
+            ym = free[0][0][:7]
     if ym:
         year, month = int(ym[:4]), int(ym[5:7])
     else:
@@ -1740,10 +1756,18 @@ PROOF_NOTE = ("Після переказу надішліть сюди <b>скр
               "адміністратор перевірить і підтвердить оплату.")
 
 
-def ask_payment(chat_id, bid, d):
-    """Після запису просимо передоплату. Повертає True, якщо крок показано."""
+def ask_payment(chat_id, bid, d, amount=None, forced=False):
+    """Після запису просимо передоплату. Повертає True, якщо крок показано.
+
+    forced — передоплату призначив працівник вручну зі сторінки розкладу.
+    Тоді питаємо її навіть якщо автоматична передоплата вимкнена, але тільки
+    коли в налаштуваннях є реквізити: інакше клієнту нема куди платити.
+    """
     mode = pay_mode()
-    amount = deposit_for(d)
+    if amount is None:
+        amount = deposit_for(d)
+    if forced and mode == "off" and has_requisites():
+        mode = "link"
     if mode == "off" or amount <= 0:
         return False
 
@@ -2003,6 +2027,49 @@ def booking_end(row):
     return start + timedelta(minutes=int(row["minutes"] or 60))
 
 
+def announce_tick():
+    """Записи, додані працівником зі сторінки розкладу.
+
+    Сторінка пише в базу напряму, бо вона окремий процес і не має
+    доступу до Telegram. Повідомити команду й дописати рядок у таблицю
+    може тільки бот, тож він забирає такі записи тут.
+    """
+    try:
+        with db() as conn:
+            rows = conn.execute(
+                "SELECT * FROM bookings WHERE announced=0 ORDER BY id"
+            ).fetchall()
+    except sqlite3.OperationalError:
+        return                    # стара база ще без колонки
+    for r in rows:
+        who = r["source"] or "працівник"
+        note = ["<b>Новий запис #%d</b>" % r["id"], r["service"] or ""]
+        if r["master_name"]:
+            note.append("Майстер: %s" % r["master_name"])
+        if r["price"]:
+            note.append("Ціна: %s" % r["price"])
+        note += [pretty_slot(r["slot"] or ""),
+                 "%s · %s" % (r["name"], r["phone"])]
+        if r["username"]:
+            note.append("@%s" % r["username"])
+        if r["comment"]:
+            note.append(r["comment"])
+        if who == "сайт":
+            note.append("<i>Клієнт записався сам на сайті закладу</i>")
+        else:
+            note.append("<i>Додав %s через розклад</i>" % plain_name(who))
+        link = claim_link(r["claim"])
+        if link:
+            note += ["", "Надішліть клієнту це посилання — там його запис"
+                         + (" і реквізити для передоплати:"
+                            if (r["deposit"] or 0) > 0 else ":"),
+                     link]
+        notify("\n".join(note), booking_id=r["id"])
+        sheet_send(r["id"], "Новий запис")
+        with db() as conn:
+            conn.execute("UPDATE bookings SET announced=1 WHERE id=?", (r["id"],))
+
+
 def reminders_tick(force=False):
     """Викликається з головного циклу. Шле нагадування, яких ще не було."""
     global _last_tick
@@ -2246,6 +2313,65 @@ def confirm(chat_id, d, username):
 # --------------------------------------------------------------------------
 
 PHONE_RE = re.compile(r"[\d\+][\d\s\-\(\)]{8,}")
+
+
+def claim_link(token):
+    """Посилання, яким працівник передає запис клієнту."""
+    me = setting("bot_username")
+    return ("https://t.me/%s?start=p-%s" % (me, token)) if me and token else ""
+
+
+def open_claim(chat_id, token, user):
+    """Клієнт відкрив бота за посиланням на свій запис.
+
+    До цього моменту бот не міг йому написати: людина з ботом не
+    спілкувалась. Тепер привʼязуємо запис до її чату — і працюють
+    і нагадування, і оплата, і «мій запис».
+    """
+    with db() as conn:
+        row = conn.execute("SELECT * FROM bookings WHERE claim=?"
+                           " AND status='new'", (token,)).fetchone()
+    if not row:
+        return False
+    with db() as conn:
+        conn.execute("UPDATE bookings SET chat_id=?, claim=NULL,"
+                     " username=COALESCE(NULLIF(username,''), ?) WHERE id=?",
+                     (chat_id, (user or {}).get("username") or "", row["id"]))
+        row = conn.execute("SELECT * FROM bookings WHERE id=?",
+                           (row["id"],)).fetchone()
+
+    lines = ["<b>Ваш запис у %s</b>" % CFG.get("business", "нас"), "",
+             row["service"] or ""]
+    if row["master_name"]:
+        lines.append("Майстер: %s" % row["master_name"])
+    if row["price"]:
+        lines.append("Вартість: %s" % row["price"])
+    lines += [pretty_slot(row["slot"] or ""), "",
+              "Імʼя: %s" % (row["name"] or ""),
+              "Телефон: %s" % (row["phone"] or "")]
+    send(chat_id, "\n".join(lines))
+
+    d = {"service_name": row["service"], "master_name": row["master_name"],
+         "slot": row["slot"], "price": row["price"]}
+    if (row["deposit"] or 0) > 0 and not row["paid"]:
+        if ask_payment(chat_id, row["id"], d, amount=row["deposit"],
+                       forced=True):
+            return True
+        # Передоплату призначили, а реквізитів у налаштуваннях немає —
+        # обіцяти клієнту нічого не можна, тому кажемо правду і штовхаємо
+        # працівників дописати реквізити.
+        send(chat_id, "Передоплата: <b>%s</b>\nРеквізити для оплати "
+                      "надішле майстер у цьому чаті." % money(row["deposit"]),
+             inline([[btn("Мій запис", "act:my")], [btn("← Меню", "act:menu")]]))
+        for target in team_chats():
+            send(target, "Запис #%d: передоплата %s, але реквізитів у "
+                         "налаштуваннях немає — клієнту нема куди платити. "
+                         "Додайте картку чи посилання в payment." %
+                 (row["id"], money(row["deposit"])))
+        return True
+    send(chat_id, "Нагадаємо напередодні. Якщо плани зміняться — /skasuvaty.",
+         inline([[btn("Мій запис", "act:my")], [btn("← Меню", "act:menu")]]))
+    return True
 
 
 def parse_slot_link(payload):
@@ -2855,9 +2981,13 @@ def handle_message(msg):
                                             msg.get("from")):
         return
 
-    if text.startswith("/start ") and open_slot_from_link(
-            chat_id, text.split(None, 1)[1].strip()):
-        return
+    if text.startswith("/start "):
+        payload = text.split(None, 1)[1].strip()
+        if payload.startswith("p-") and open_claim(chat_id, payload[2:],
+                                                   msg.get("from")):
+            return
+        if open_slot_from_link(chat_id, payload):
+            return
 
     if text in ("/start", "/menu"):
         reset_menu_button(chat_id)
@@ -3236,6 +3366,7 @@ def main():
                                             "my_chat_member"])
             reminders_tick()
             feedback_tick()
+            announce_tick()
             sheet_flush()
             if updates is None:
                 time.sleep(3)
