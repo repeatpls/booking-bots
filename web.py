@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import slots                     # ті самі правила розкладу, що й у боті
+import kab                       # кабінет працівників на сайті
 
 try:
     from zoneinfo import ZoneInfo
@@ -428,6 +429,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        for hk, hv in getattr(self, "_hdrs", []):
+            self.send_header(hk, hv)
         cors = getattr(self, "_cors", "")
         if cors:
             self.send_header("Access-Control-Allow-Origin", cors)
@@ -459,6 +462,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.site_img(name, cfg, "/".join(bits[3:]))
             return self.site_get(name, cfg, bits[2],
                                  urllib.parse.parse_qs(parts.query))
+        if bits[1] == "kabinet":
+            return self.kab_get(name, cfg, bits[2:],
+                                urllib.parse.parse_qs(parts.query))
         if bits[1] != "api":
             return self.reply(404, {"error": "not found"})
 
@@ -623,6 +629,8 @@ class Handler(BaseHTTPRequestHandler):
         bits = [p for p in parts.path.split("/") if p]
         if len(bits) == 3 and bits[1] == "site" and bits[2] == "book":
             return self.site_book(bits[0])
+        if len(bits) >= 3 and bits[1] == "kabinet":
+            return self.kab_post(bits[0], bits[2:])
         if len(bits) != 3 or bits[1] != "api" or bits[2] != "add":
             return self.reply(404, {"error": "not found"})
         name = bits[0]
@@ -717,6 +725,108 @@ class Handler(BaseHTTPRequestHandler):
             "ok": True, "id": bid, "slot": want[0], "deposit": dep,
             "link": ("https://t.me/%s?start=p-%s" % (me, claim)) if me else ""})
 
+
+    # ─── кабінет працівників ───────────────────────────────────────────
+    def kab_uid(self, name):
+        sid = kab.read_cookie(self.headers.get("Cookie"), name)
+        return kab.sess_uid(CLIENTS, name, sid), sid
+
+    def kab_get(self, name, cfg, rest, q):
+        W = sys.modules[__name__]
+        if not rest:
+            tok = (q.get("t") or [""])[0]
+            if tok:
+                sid = kab.use_login(CLIENTS, name, tok)
+                if sid:
+                    self._hdrs = [("Set-Cookie", "%s=%s; Path=/%s/kabinet; Max-Age=%d;"
+                                   " HttpOnly; Secure; SameSite=Lax"
+                                   % (kab.cookie_name(name), sid, name, kab.SESS_TTL))]
+                # ключ прибираємо з адреси, щоб не лишився в історії
+                self._hdrs = getattr(self, "_hdrs", []) + [
+                    ("Location", "/%s/kabinet/%s" % (name, "" if sid else "?e=1"))]
+                return self.reply(302, "")
+            try:
+                with open(os.path.join(HERE, kab.PAGE_FILE), "rb") as f:
+                    return self.reply(200, f.read(), "text/html; charset=utf-8")
+            except OSError:
+                return self.reply(500, {"error": "page missing"})
+        if rest[0] == "img":
+            return self.site_img_any(name, "/".join(rest[1:]))
+        if rest[0] != "api" or len(rest) < 2:
+            return self.reply(404, {"error": "not found"})
+        uid, _ = self.kab_uid(name)
+        if not uid:
+            return self.reply(401, {"error": "Увійдіть: напишіть боту /kabinet"})
+        what = rest[1]
+        if what == "me":
+            return self.reply(200, kab.info(cfg, W, name, uid))
+        if what == "rows":
+            a = (q.get("a") or [""])[0]
+            b = (q.get("b") or [""])[0]
+            if not re.match(r"^\d{4}-\d{2}-\d{2}$", a) or \
+                    not re.match(r"^\d{4}-\d{2}-\d{2}$", b):
+                return self.reply(400, {"error": "bad range"})
+            return self.reply(200, {"rows": kab.rows(CLIENTS, name, a, b)})
+        if what == "free":
+            g = lambda k: (q.get(k) or [""])[0]
+            try:
+                skip = int(g("skip") or 0) or None
+            except ValueError:
+                skip = None
+            return self.reply(200, {"day": g("d"),
+                                    "masters": kab.free(cfg, W, name, g("d"),
+                                                        g("s"), g("m"), skip)})
+        return self.reply(404, {"error": "not found"})
+
+    def kab_post(self, name, rest):
+        cfg = client_cfg(name)
+        if not cfg or len(rest) != 2 or rest[0] != "api":
+            return self.reply(404, {"error": "not found"})
+        # від чужих сайтів: cookie SameSite=Lax і обовʼязковий JSON
+        if "application/json" not in (self.headers.get("Content-Type") or ""):
+            return self.reply(415, {"error": "json only"})
+        origin = self.headers.get("Origin") or ""
+        host = self.headers.get("Host") or ""
+        if origin and urllib.parse.urlsplit(origin).netloc != host:
+            return self.reply(403, {"error": "bad origin"})
+        uid, sid = self.kab_uid(name)
+        if rest[1] == "logout":
+            kab.drop_sess(CLIENTS, name, sid)
+            self._hdrs = [("Set-Cookie", "%s=; Path=/%s/kabinet; Max-Age=0; HttpOnly;"
+                           " Secure; SameSite=Lax" % (kab.cookie_name(name), name))]
+            return self.reply(200, {"ok": True})
+        if not uid:
+            return self.reply(401, {"error": "Увійдіть: напишіть боту /kabinet"})
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            size = 0
+        if size <= 0 or size > 64 * 1024:
+            return self.reply(400, {"error": "bad body"})
+        try:
+            body = json.loads(self.rfile.read(size).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return self.reply(400, {"error": "bad json"})
+        if not isinstance(body, dict):
+            return self.reply(400, {"error": "bad json"})
+        by = str(body.get("by") or "").strip()[:40] or "працівник"
+        W = sys.modules[__name__]
+        fn = {"add": kab.do_add, "cancel": kab.do_cancel, "move": kab.do_move}.get(rest[1])
+        if not fn:
+            return self.reply(404, {"error": "not found"})
+        code, out = fn(cfg, W, name, body, by)
+        return self.reply(code, out)
+
+    def site_img_any(self, name, rel):
+        d = os.path.join(CLIENTS, name)
+        if not site_photo_ok(d, rel) or \
+                not rel.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+            return self.reply(404, {"error": "not found"})
+        ext = rel.lower().rsplit(".", 1)[1]
+        ct = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+              "webp": "image/webp"}[ext]
+        with open(os.path.join(d, rel), "rb") as f:
+            return self.reply(200, f.read(), ct)
 
     # ─── сайт ──────────────────────────────────────────────────────────
     def site_cors(self, name):

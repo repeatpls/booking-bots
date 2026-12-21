@@ -30,6 +30,7 @@ import time
 import traceback
 import urllib.error
 import uuid
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 
@@ -2070,6 +2071,82 @@ def announce_tick():
             conn.execute("UPDATE bookings SET announced=1 WHERE id=?", (r["id"],))
 
 
+def kabinet_host():
+    """Адреса сервера, де живе сторінка розкладу (і кабінет)."""
+    u = (CFG.get("miniapp_url") or "").strip()
+    p = urllib.parse.urlsplit(u)
+    return "%s://%s" % (p.scheme, p.netloc) if p.scheme == "https" and p.netloc else ""
+
+
+def may_open_kabinet(user_id):
+    if user_id in (CFG.get("admin_ids") or []):
+        return True
+    g = group_id()
+    if not g:
+        return False
+    m = call("getChatMember", chat_id=g, user_id=user_id)
+    return isinstance(m, dict) and m.get("status") in (
+        "creator", "administrator", "member", "restricted")
+
+
+def send_kabinet(chat_id):
+    """/kabinet — одноразове посилання на кабінет працівників на сайті."""
+    if chat_id <= 0:
+        return
+    if not may_open_kabinet(chat_id):
+        send(chat_id, "Кабінет — лише для команди закладу.")
+        return
+    host = kabinet_host()
+    if not host:
+        send(chat_id, "Кабінет ще не налаштований: немає адреси сервера.")
+        return
+    import kab
+    tok = kab.new_login(os.path.dirname(HERE), os.path.basename(HERE), chat_id)
+    url = "%s/%s/kabinet/?t=%s" % (host, os.path.basename(HERE), tok)
+    send(chat_id, "Кабінет закладу. Посилання одноразове і діє 10 хвилин, "
+                  "на цьому пристрої вхід триматиметься 30 днів.",
+         keyboard={"inline_keyboard": [[{"text": "Відкрити кабінет", "url": url}]]})
+
+
+def web_events_tick():
+    """Скасування й перенесення, зроблені в кабінеті на сайті.
+
+    Сайт пише в базу, а сповістити групу й клієнта може лише бот.
+    """
+    try:
+        with db() as conn:
+            evs = conn.execute("SELECT * FROM web_events WHERE done=0 ORDER BY id").fetchall()
+    except sqlite3.OperationalError:
+        return                    # кабінетом ще не користувались
+    for e in evs:
+        r = booking_of(e["booking_id"])
+        if r:
+            by = plain_name(e["by"] or "працівник")
+            if e["kind"] == "cancel":
+                notify("<b>Скасування #%d</b>\n%s\n%s\n%s · %s\n<i>Скасував %s у кабінеті</i>"
+                       % (r["id"], r["service"] or "", pretty_slot(e["old_slot"] or r["slot"]),
+                          r["name"], r["phone"], by), booking_id=r["id"])
+                if (r["chat_id"] or 0) > 0:
+                    send(r["chat_id"], "Ваш запис на %s (%s) скасовано закладом.\n"
+                         "Записатися на інший час: /start"
+                         % (pretty_slot(e["old_slot"] or r["slot"]), r["service"] or ""))
+                sheet_send(r["id"], "Скасування")
+            elif e["kind"] == "move":
+                mst = (" · %s" % r["master_name"]) if r["master_name"] else ""
+                notify("<b>Перенесення #%d</b>\n%s%s\nБуло: %s\nСтало: %s\n%s · %s\n"
+                       "<i>Переніс %s у кабінеті</i>"
+                       % (r["id"], r["service"] or "", mst, pretty_slot(e["old_slot"]),
+                          pretty_slot(r["slot"]), r["name"], r["phone"], by),
+                       booking_id=r["id"])
+                if (r["chat_id"] or 0) > 0:
+                    send(r["chat_id"], "Ваш запис перенесено.\nБуло: %s\nСтало: %s%s\n"
+                         "Якщо час не підходить — напишіть нам."
+                         % (pretty_slot(e["old_slot"]), pretty_slot(r["slot"]), mst))
+                sheet_send(r["id"], "Перенесення")
+        with db() as conn:
+            conn.execute("UPDATE web_events SET done=1 WHERE id=?", (e["id"],))
+
+
 def reminders_tick(force=False):
     """Викликається з головного циклу. Шле нагадування, яких ще не було."""
     global _last_tick
@@ -3001,6 +3078,10 @@ def handle_message(msg):
                       "Впишіть його в admin_ids у config.json." % chat_id)
         return
 
+    if text == "/kabinet":
+        send_kabinet(chat_id)
+        return
+
     if text == "/skasuvaty":
         with db() as conn:
             row = conn.execute(
@@ -3367,6 +3448,7 @@ def main():
             reminders_tick()
             feedback_tick()
             announce_tick()
+            web_events_tick()
             sheet_flush()
             if updates is None:
                 time.sleep(3)

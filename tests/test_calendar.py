@@ -3,7 +3,7 @@
 import json, os, shutil, sys, tempfile
 from datetime import datetime, timedelta
 
-SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
+SRC = "/home/claude/bot"
 WORK = tempfile.mkdtemp()
 shutil.copy(os.path.join(SRC, "bot.py"), WORK)
 shutil.copy(os.path.join(SRC, "slots.py"), WORK)
@@ -116,6 +116,17 @@ print("\n— новий запис починається з поточного 
 cb("act:book"); cb("svc:boroda"); cb("mst:oleh")
 ok(grid()[0][1]["text"] == bot.MONTHS_NOM[bot.now().month - 1],
    "свіжий сценарій відкриває поточний місяць")
+
+print("— календар відкривається на місяці, де є вільні дні")
+# наприкінці місяця поточна сітка буває порожня: усі дні вже позаду
+bot.clear_state(U)
+SENT.clear()
+cb("act:book"); cb("svc:strizhka"); cb("mst:oleh")
+shown = [d[4:] for d in datas() if d.startswith("day:")]
+free = bot.open_days("oleh", "strizhka")
+ok(bool(shown), "у першій же сітці є що натиснути")
+ok(not free or shown and shown[0][:7] == free[0][0][:7],
+   "відкрився саме місяць найближчого вільного дня")
 
 print("\n%d з %d" % (sum(R), len(R)))
 sys.exit(0 if all(R) else 1)

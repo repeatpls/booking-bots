@@ -10,6 +10,7 @@ W = tempfile.mkdtemp()
 shutil.copy(os.path.join(SRC, "web.py"), W)
 shutil.copy(os.path.join(SRC, "slots.py"), W)
 shutil.copy(os.path.join(SRC, "miniapp.html"), W)
+shutil.copy(os.path.join(SRC, "kab.py"), W)
 
 TOKEN_A = "111:AAA-token-lezo"
 TOKEN_B = "222:BBB-token-kontur"

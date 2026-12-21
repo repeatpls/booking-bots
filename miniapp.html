@@ -93,6 +93,62 @@ body{background:var(--bg);color:var(--ink);
 .err{background:#2E2328;border-radius:14px;padding:18px;color:#E7C9CE;font-size:14px;
   line-height:1.5;text-align:center;margin-top:40px}
 .load{color:var(--dim);text-align:center;padding:50px 0;font-size:13px}
+/* Плюс малюємо двома смужками, а не символом: шрифти ставлять «+»
+   не по центру клітинки, і рівно вирівняти його неможливо. */
+.plus{position:fixed;right:16px;bottom:18px;width:52px;height:52px;border-radius:26px;
+  background:var(--gold);box-shadow:0 6px 18px rgba(0,0,0,.45);
+  cursor:pointer;z-index:5;user-select:none}
+.plus::before,.plus::after{content:"";position:absolute;top:50%;left:50%;
+  background:#15201B;border-radius:2px;transform:translate(-50%,-50%)}
+.plus::before{width:21px;height:3px}
+.plus::after{width:3px;height:21px}
+.plus:active{transform:scale(.92)}
+.fld{margin-bottom:13px}
+.fld label{display:block;font-size:11px;letter-spacing:.6px;text-transform:uppercase;
+  color:var(--dim);margin-bottom:5px}
+.fld input,.fld select,.fld textarea{width:100%;box-sizing:border-box;background:var(--card);
+  color:var(--ink);border:1px solid #2A3744;border-radius:11px;padding:11px 12px;
+  font-size:15px;font-family:inherit;-webkit-appearance:none;appearance:none}
+.fld textarea{min-height:64px;resize:vertical}
+.fld input:focus,.fld select:focus,.fld textarea:focus{outline:none;border-color:var(--gold)}
+.hours{display:flex;flex-wrap:wrap;gap:6px}
+.hour{background:var(--card);border:1px solid #2A3744;border-radius:9px;padding:8px 11px;
+  font-size:13px;font-weight:600;cursor:pointer;font-variant-numeric:tabular-nums}
+.hour.on{background:var(--gold);color:#15201B;border-color:var(--gold)}
+.go{width:100%;background:var(--gold);color:#15201B;border:none;border-radius:12px;
+  padding:14px;font-size:15px;font-weight:700;font-family:inherit;cursor:pointer;
+  margin-top:4px}
+.go:disabled{opacity:.45}
+.warn{color:#E7C9CE;font-size:13px;margin:10px 0 0;min-height:18px}
+.fcal{background:var(--card);border-radius:12px;padding:10px 10px 6px}
+.fcal .hd{display:flex;align-items:center;justify-content:space-between;
+  margin-bottom:8px;font-size:13px;font-weight:600}
+.fcal .nav{width:30px;height:30px;line-height:30px;text-align:center;border-radius:8px;
+  color:var(--gold);cursor:pointer;font-size:17px}
+.fcal .nav.dead{color:#2E3B47;cursor:default}
+.row2{display:flex;gap:8px}
+.row2 > *{flex:1}
+.sw2{display:flex;background:var(--card);border-radius:11px;padding:3px;gap:3px}
+.sw2 div{flex:1;text-align:center;padding:8px;border-radius:9px;font-size:13px;
+  font-weight:600;color:var(--dim);cursor:pointer}
+.sw2 div.on{background:var(--gold);color:#15201B}
+.chk{display:flex;align-items:center;gap:10px;background:var(--card);
+  border-radius:11px;padding:11px 12px;cursor:pointer;user-select:none}
+.chk .box{width:20px;height:20px;border-radius:6px;border:1px solid #3A4A58;
+  display:flex;align-items:center;justify-content:center;font-size:13px;
+  color:#15201B;flex:0 0 auto}
+.chk.on .box{background:var(--gold);border-color:var(--gold)}
+.chk span{font-size:14px}
+.calc{color:var(--faint);font-size:12px;margin:7px 0 0}
+.hide{display:none}
+.done{background:var(--card);border-radius:14px;padding:18px;text-align:center}
+.done b{display:block;font-size:16px;margin-bottom:6px}
+.done p{color:var(--dim);font-size:13px;margin:0 0 14px}
+.linkbox{background:#101922;border:1px solid #2A3744;border-radius:11px;
+  padding:11px 12px;font-size:12px;color:#8FB4D9;word-break:break-all;
+  text-align:left;margin-bottom:10px}
+.d.pick{background:var(--gold);color:#15201B}
+.d.pick i{color:#15201B}
 .daygrp.closed .ln.ex{display:none}
 .more{display:flex;align-items:center;justify-content:center;gap:7px;
   background:var(--card);border-radius:12px;padding:11px;margin-bottom:8px;
@@ -141,6 +197,20 @@ var view = { ym: null, day: null, master: "all", lmaster: "all",
 var start_param = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || "";
 var FREE = /[?&]v=free/.test(location.search) || start_param === "free";
 
+function post(path, body) {
+  body.init = INIT;
+  return fetch(BASE + "/api/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  }).then(function (r) {
+    return r.json().then(function (j) {
+      if (!r.ok || !j.ok) throw new Error(j.error || "Не вдалося зберегти");
+      return j;
+    });
+  });
+}
+
 function api(path, params) {
   var q = "init=" + encodeURIComponent(INIT);
   for (var k in params) q += "&" + k + "=" + encodeURIComponent(params[k]);
@@ -168,6 +238,413 @@ function seg() {
     '<div class="segbtn' + (view.tab === "cal" ? " on" : "") + '" id="t-cal">Календар</div>' +
     '<div class="segbtn' + (view.tab === "list" ? " on" : "") + '" id="t-list">Список</div>' +
     "</div>";
+}
+
+/* ---------- кнопка «плюс» і форма нового запису ---------- */
+
+function plus_button() {
+  // Показуємо тільки команді: у клієнтському режимі сторінка взагалі
+  // не вміє писати, а сервер відмовить навіть якщо спробувати.
+  if (FREE || document.getElementById("plus")) return;
+  var el = document.createElement("div");
+  el.className = "plus";
+  el.id = "plus";
+  el.setAttribute("aria-label", "Додати запис");
+  el.onclick = function () { showAdd(); };
+  document.body.appendChild(el);
+}
+
+function hide_plus() {
+  var el = document.getElementById("plus");
+  if (el) el.parentNode.removeChild(el);
+}
+
+var form = { day: null, ym: null, master: "", service: "", time: "",
+             price: "", dep_on: false, dep_mode: "sum", dep_val: "" };
+var FORMDATA = null;
+
+function money_num(text) {
+  var d = String(text == null ? "" : text).replace(/\D/g, "");
+  return d ? parseInt(d, 10) : 0;
+}
+
+function service_price(sid, mid) {
+  if (!FORMDATA) return "";
+  var sv = null;
+  FORMDATA.services.forEach(function (x) { if (x.id === sid) sv = x; });
+  if (!sv) return "";
+  return (sv.by && sv.by[mid]) || sv.price || "";
+}
+
+function deposit_sum() {
+  if (!form.dep_on) return 0;
+  var n = money_num(form.dep_val);
+  if (form.dep_mode === "sum") return n;
+  var full = money_num(form.price);
+  if (!full || !n) return 0;
+  var r = (FORMDATA && FORMDATA.deposit && FORMDATA.deposit.round_to) || 1;
+  var v = full * n / 100;
+  return r > 1 ? Math.ceil(v / r) * r : Math.round(v);
+}
+
+function service_options() {
+  var out = '<option value="">— оберіть —</option>';
+  if (!FORMDATA) return out;
+  var has_masters = (FORMDATA.masters || []).length > 0;
+  FORMDATA.services.forEach(function (sv) {
+    if (has_masters && sv.masters.indexOf(form.master) < 0) return;
+    var price = (sv.by && sv.by[form.master]) || sv.price || "";
+    out += '<option value="' + esc(sv.id) + '"' +
+           (sv.id === form.service ? " selected" : "") + ">" +
+           esc(sv.name) + (price ? " · " + esc(price) : "") + "</option>";
+  });
+  return out;
+}
+
+function set_price() {
+  form.price = service_price(form.service, form.master);
+  var el = document.getElementById("f-price");
+  if (el) el.value = form.price;
+  draw_calc();
+}
+
+function draw_mode() {
+  Array.prototype.forEach.call(
+    document.querySelectorAll("#f-mode [data-mode]"), function (el) {
+      el.classList.toggle("on",
+        el.getAttribute("data-mode") === form.dep_mode);
+    });
+  var dv = document.getElementById("f-depval");
+  if (dv) dv.placeholder = form.dep_mode === "sum" ? "500" : "30";
+}
+
+function draw_calc() {
+  var el = document.getElementById("f-calc");
+  if (!el) return;
+  if (!form.dep_on) { el.textContent = ""; return; }
+  var d = deposit_sum(), full = money_num(form.price);
+  if (!d) { el.textContent = "Вкажіть розмір передоплати."; return; }
+  el.textContent = form.dep_mode === "percent"
+    ? money_num(form.dep_val) + "% від " + (full || "?") + " — це " + d +
+      " ₴, решта " + (full ? full - d : "?") + " ₴ на місці"
+    : "Передоплата " + d + " ₴" +
+      (full ? ", решта " + (full - d) + " ₴ на місці" : "");
+}
+
+function showAdd() {
+  hide_plus();
+  app.innerHTML = '<div class="load">Хвилинку…</div>';
+  api("form").then(function (j) {
+    FORMDATA = j;
+    form.day = form.day || view.day || j.today;
+    if (form.service && !form.price)
+      form.price = service_price(form.service, form.master);
+    var ms = j.masters || [];
+    if (!form.master && ms.length) form.master = ms[0].id;
+    var h = '<div class="top"><div><b>Новий запис</b>' +
+      '<div class="sub">вручну, замість клієнта</div></div>' +
+      '<div class="nav" id="back">✕</div></div>';
+
+    if (ms.length) {
+      h += '<div class="fld"><label>Майстер</label><select id="f-master">';
+      ms.forEach(function (m) {
+        h += '<option value="' + esc(m.id) + '"' +
+             (m.id === form.master ? " selected" : "") + ">" +
+             esc(m.name) + "</option>";
+      });
+      h += "</select></div>";
+    }
+
+    h += '<div class="fld"><label>Послуга</label><select id="f-service">' +
+         service_options() + "</select></div>";
+
+    h += '<div class="fld"><label>Дата</label><div id="f-cal"></div></div>';
+    h += '<div class="fld"><label>Час</label><div id="f-hours">' +
+         '<div class="empty">Спершу оберіть послугу</div></div></div>';
+    h += '<div class="fld"><label>Вартість</label>' +
+         '<input id="f-price" value="' + esc(form.price) +
+         '" placeholder="700 ₴"></div>';
+    h += '<div class="fld"><div class="chk' + (form.dep_on ? " on" : "") +
+         '" id="f-dep"><div class="box">' + (form.dep_on ? "✓" : "") +
+         "</div><span>Передоплата</span></div></div>";
+    h += '<div class="fld' + (form.dep_on ? "" : " hide") + '" id="f-depbox">' +
+      '<div class="row2"><div class="sw2" id="f-mode">' +
+      '<div data-mode="sum"' + (form.dep_mode === "sum" ? ' class="on"' : "") +
+      ">Сума</div>" +
+      '<div data-mode="percent"' +
+      (form.dep_mode === "percent" ? ' class="on"' : "") + ">Відсоток</div>" +
+      "</div>" +
+      '<input id="f-depval" inputmode="numeric" value="' + esc(form.dep_val) +
+      '" placeholder="' + (form.dep_mode === "sum" ? "500" : "30") +
+      '"></div><p class="calc" id="f-calc"></p></div>';
+    h += '<div class="fld"><label>Імʼя клієнта</label>' +
+         '<input id="f-name" placeholder="Андрій Коваль"></div>';
+    h += '<div class="fld"><label>Телефон</label>' +
+         '<input id="f-phone" inputmode="tel" placeholder="+380 67 000 00 00"></div>';
+    h += '<div class="fld"><label>Telegram, якщо є</label>' +
+         '<input id="f-un" placeholder="@nickname"></div>';
+    h += '<div class="fld"><label>Коментар</label>' +
+         '<textarea id="f-note" placeholder="Що важливо памʼятати"></textarea></div>';
+    h += '<p class="warn" id="f-warn"></p>';
+    h += '<button class="go" id="f-go">Записати</button>';
+    h += '<div class="note">Нагадування такому клієнту бот не надішле: ' +
+         'він не писав боту, тож достукатись нема куди.</div>';
+    app.innerHTML = h;
+
+    document.getElementById("back").onclick = function () { back_from_add(); };
+    var ms_el = document.getElementById("f-master");
+    var sv_el = document.getElementById("f-service");
+    if (ms_el) ms_el.onchange = function () {
+      form.master = ms_el.value;
+      form.time = "";
+      // послугу лишаємо, якщо новий майстер її робить, а ціну беремо його
+      var keeps = false;
+      (FORMDATA.services || []).forEach(function (sv) {
+        if (sv.id === form.service && sv.masters.indexOf(form.master) >= 0)
+          keeps = true;
+      });
+      if (!keeps) form.service = "";
+      sv_el.innerHTML = service_options();
+      set_price();
+      load_days();
+      load_hours();
+    };
+    sv_el.onchange = function () {
+      form.service = sv_el.value;
+      form.time = "";
+      set_price();
+      load_days();
+      load_hours();
+    };
+    var pr = document.getElementById("f-price");
+    pr.oninput = function () { form.price = pr.value; draw_calc(); };
+    // Нічого не перемальовуємо: сторінка стрибне вгору, а набране
+    // імʼя й телефон зникнуть. Міняємо тільки те, що справді змінилось.
+    var dep = document.getElementById("f-dep");
+    var depbox = document.getElementById("f-depbox");
+    var dv = document.getElementById("f-depval");
+    dep.onclick = function () {
+      form.dep_on = !form.dep_on;
+      if (form.dep_on && !form.dep_val) {
+        var d = (FORMDATA && FORMDATA.deposit) || {};   // як налаштовано в закладі
+        if (d.type === "percent" && d.value) {
+          form.dep_mode = "percent"; form.dep_val = String(d.value);
+        } else if (d.type === "fixed" && d.amount) {
+          form.dep_mode = "sum"; form.dep_val = String(d.amount);
+        }
+        dv.value = form.dep_val;
+        draw_mode();
+      }
+      dep.classList.toggle("on", form.dep_on);
+      dep.querySelector(".box").textContent = form.dep_on ? "✓" : "";
+      depbox.classList.toggle("hide", !form.dep_on);
+      draw_calc();
+    };
+    Array.prototype.forEach.call(
+      document.querySelectorAll("#f-mode [data-mode]"), function (el) {
+        el.onclick = function () {
+          form.dep_mode = el.getAttribute("data-mode");
+          draw_mode();
+          draw_calc();
+        };
+      });
+    dv.oninput = function () { form.dep_val = dv.value; draw_calc(); };
+    draw_calc();
+    document.getElementById("f-go").onclick = send_add;
+    load_days();
+    if (form.service) load_hours();
+    if (tg && tg.BackButton) {
+      tg.BackButton.show();
+      tg.BackButton.onClick(back_from_add);
+    }
+  }).catch(function (e) { fail(e.message); });
+}
+
+function showSaved(res, body) {
+  // Бот не може написати першим тому, хто з ним не спілкувався,
+  // тож даємо працівнику посилання, яке він перешле клієнту.
+  hide_plus();
+  var dd = body.day.split("-");
+  var when = (+dd[2]) + " " + MON[(+dd[1]) - 1] + ", " + body.time;
+  var h = '<div class="top"><div><b>Записали</b>' +
+    '<div class="sub">№' + res.id + " · " + esc(body.name) + " · " +
+    when + "</div></div>" +
+    '<div class="nav" id="back">✕</div></div>';
+  h += '<div class="done"><b>Надішліть клієнту посилання</b>';
+  if (res.deposit) {
+    h += "<p>Він побачить свій запис і реквізити для передоплати " +
+         res.deposit + " ₴. Щойно надішле квитанцію — вам прийде кнопка " +
+         "підтвердження.</p>";
+  } else {
+    h += "<p>Він побачить свій запис, а бот зможе нагадати " +
+         "напередодні. Без цього нагадувань не буде.</p>";
+  }
+  if (res.link) {
+    h += '<div class="linkbox" id="lk">' + esc(res.link) + "</div>" +
+         '<button class="go" id="copy">Скопіювати посилання</button>';
+  } else {
+    h += '<p class="warn">Посилання не склалось: бот ще не записав своє ' +
+         "імʼя. Перезапустіть бота й додайте запис знову.</p>";
+  }
+  h += "</div>";
+  h += '<div class="fld" style="margin-top:14px">' +
+       '<button class="go" id="more">Додати ще один запис</button></div>';
+  app.innerHTML = h;
+  document.getElementById("back").onclick = function () { showDay(body.day); };
+  document.getElementById("more").onclick = function () { showAdd(); };
+  var cp = document.getElementById("copy");
+  if (cp) cp.onclick = function () {
+    var done = function () {
+      cp.textContent = "Скопійовано";
+      setTimeout(function () { cp.textContent = "Скопіювати посилання"; }, 1800);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(res.link).then(done, select_link);
+    } else { select_link(); }
+  };
+  function select_link() {
+    // Буфер обміну доступний не всюди — тоді просто виділяємо текст,
+    // щоб його можна було скопіювати вручну.
+    var el = document.getElementById("lk");
+    var r = document.createRange();
+    r.selectNodeContents(el);
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+    cp.textContent = "Виділено — скопіюйте";
+  }
+}
+
+function back_from_add() {
+  if (view.tab === "list") { showList(); }
+  else if (view.day) { showDay(view.day); }
+  else { showMonth(view.ym || todayISO().slice(0, 7)); }
+}
+
+/* Власний календар замість рідного поля дати: у браузерному
+   нічого не підсвітиш, а майстру треба бачити зайняті дні одразу. */
+function load_days() {
+  var box = document.getElementById("f-cal");
+  if (!box) return;
+  if (!form.service) {
+    box.innerHTML = '<div class="empty">Спершу оберіть послугу</div>';
+    return;
+  }
+  form.ym = form.ym || (form.day || todayISO()).slice(0, 7);
+  box.innerHTML = '<div class="empty">Дивлюсь графік…</div>';
+  api("freedays", { m: form.ym, master: form.master, s: form.service })
+    .then(function (j) {
+      var ym = j.month, y = +ym.slice(0, 4), mo = +ym.slice(5, 7);
+      var first = new Date(y, mo - 1, 1);
+      var shift = (first.getDay() + 6) % 7;
+      var total = new Date(y, mo, 0).getDate();
+      var back = ym > j.today.slice(0, 7);
+      var fwd = ym < j.horizon.slice(0, 7);
+      var h = '<div class="fcal"><div class="hd">' +
+        '<div class="nav' + (back ? "" : " dead") + '" id="f-pm">‹</div>' +
+        "<div>" + MONTH_N[mo - 1] + " " + y + "</div>" +
+        '<div class="nav' + (fwd ? "" : " dead") + '" id="f-nm">›</div></div>';
+      h += '<div class="wk">' + DOW.map(function (d) {
+        return "<div>" + d + "</div>"; }).join("") + '</div><div class="cal">';
+      for (var i = 0; i < shift; i++) h += '<div class="d past"></div>';
+      for (var dn = 1; dn <= total; dn++) {
+        var iso = y + "-" + pad(mo) + "-" + pad(dn);
+        var n = j.days[iso] || 0;
+        var cls, mark;
+        if (iso < j.today || iso > j.horizon) { cls = " past"; mark = ""; }
+        else if (!n) { cls = " full"; mark = "—"; }
+        else { cls = " fr"; mark = n; }
+        if (iso === form.day) cls = " pick";
+        h += '<div class="d' + cls + '"' + (n && iso >= j.today &&
+             iso <= j.horizon ? ' data-fd="' + iso + '"' : "") + ">" + dn +
+             "<i>" + mark + "</i></div>";
+      }
+      h += "</div></div>";
+      box.innerHTML = h;
+      if (back) document.getElementById("f-pm").onclick = function () {
+        form.ym = step(form.ym, -1); load_days(); };
+      if (fwd) document.getElementById("f-nm").onclick = function () {
+        form.ym = step(form.ym, 1); load_days(); };
+      Array.prototype.forEach.call(box.querySelectorAll("[data-fd]"),
+        function (el) {
+          el.onclick = function () {
+            form.day = el.getAttribute("data-fd");
+            form.time = "";
+            load_days();
+            load_hours();
+          };
+        });
+    }).catch(function (e) {
+      box.innerHTML = '<div class="empty">' + esc(e.message) + "</div>";
+    });
+}
+
+function load_hours() {
+  var box = document.getElementById("f-hours");
+  if (!box) return;
+  if (!form.service) {
+    box.innerHTML = '<div class="empty">Спершу оберіть послугу</div>';
+    return;
+  }
+  box.innerHTML = '<div class="empty">Шукаю вільні години…</div>';
+  api("slots", { d: form.day, m: form.master, s: form.service })
+    .then(function (j) {
+      if (!j.times.length) {
+        box.innerHTML = '<div class="empty">Цього дня вільних годин немає</div>';
+        return;
+      }
+      box.innerHTML = '<div class="hours">' + j.times.map(function (t) {
+        return '<span class="hour' + (t === form.time ? " on" : "") +
+               '" data-h="' + esc(t) + '">' + esc(t) + "</span>";
+      }).join("") + "</div>";
+      Array.prototype.forEach.call(box.querySelectorAll("[data-h]"),
+        function (el) {
+          el.onclick = function () {
+            form.time = el.getAttribute("data-h");
+            Array.prototype.forEach.call(box.querySelectorAll("[data-h]"),
+              function (x) { x.classList.remove("on"); });
+            el.classList.add("on");
+          };
+        });
+    }).catch(function (e) {
+      box.innerHTML = '<div class="empty">' + esc(e.message) + "</div>";
+    });
+}
+
+function send_add() {
+  var warn = document.getElementById("f-warn");
+  var btn = document.getElementById("f-go");
+  var body = {
+    master: form.master, service: form.service,
+    day: form.day, time: form.time,
+    price: form.price, deposit: deposit_sum(),
+    name: (document.getElementById("f-name").value || "").trim(),
+    phone: (document.getElementById("f-phone").value || "").trim(),
+    username: (document.getElementById("f-un").value || "").trim(),
+    comment: (document.getElementById("f-note").value || "").trim()
+  };
+  if (!body.service) { warn.textContent = "Оберіть послугу."; return; }
+  if (!body.time) { warn.textContent = "Оберіть час."; return; }
+  if (!body.name) { warn.textContent = "Впишіть імʼя клієнта."; return; }
+  if (body.phone.replace(/\D/g, "").length < 9) {
+    warn.textContent = "Впишіть телефон."; return;
+  }
+  warn.textContent = "";
+  btn.disabled = true;
+  btn.textContent = "Записую…";
+  post("add", body).then(function (res) {
+    form.service = ""; form.time = ""; form.price = "";
+    form.dep_on = false; form.dep_val = "";
+    if (tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred)
+      tg.HapticFeedback.notificationOccurred("success");
+    view.day = body.day;
+    showSaved(res, body);
+  }).catch(function (e) {
+    btn.disabled = false;
+    btn.textContent = "Записати";
+    warn.textContent = e.message;
+    if (/зайняли|підходить/.test(e.message)) load_hours();
+  });
 }
 
 function wire_seg() {
@@ -222,7 +699,7 @@ function showList() {
       return r.master_id === view.lmaster; });
     if (!rows.length) {
       h += '<div class="empty">У цього майстра попереду записів немає</div>';
-      app.innerHTML = h; wire_seg(); wire_lm(j); return;
+      app.innerHTML = h; wire_seg(); wire_lm(j); plus_button(); return;
     }
     // Довгий день згортаємо: перші кілька записів видно одразу,
     // решта розкривається дотиком. Інакше в завантажений день
@@ -263,6 +740,7 @@ function showList() {
       }
     });
     app.innerHTML = h;
+    plus_button();
     wire_seg();
     wire_lm(j);
     Array.prototype.forEach.call(app.querySelectorAll("[data-more]"), function (el) {
@@ -331,6 +809,7 @@ function showMonth(ym) {
       '<span><i class="sw" style="background:#2C4034"></i>половина</span>' +
       '<span><i class="sw" style="background:#C9A227"></i>щільно</span></div>';
     app.innerHTML = h;
+    plus_button();
     wire_seg();
     document.getElementById("pm").onclick = function () { showMonth(step(ym, -1)); };
     document.getElementById("nm").onclick = function () { showMonth(step(ym, 1)); };
@@ -418,6 +897,7 @@ function render_day(j) {
     '<div class="empty">На цей день записів немає</div><div class="cols" hidden>');
 
   app.innerHTML = h;
+  plus_button();
   document.getElementById("back").onclick = function () {
     showMonth(view.ym || j.day.slice(0, 7)); };
   Array.prototype.forEach.call(app.querySelectorAll("[data-m]"), function (el) {
@@ -601,6 +1081,7 @@ function showBooking(r, dayData) {
   }
 
   app.innerHTML = h;
+  plus_button();
   document.getElementById("back").onclick = function () {
     if (dayData) { render_day(dayData); } else { showList(); }
   };

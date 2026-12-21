@@ -1,0 +1,118 @@
+# Збирає kabinet.html з дизайну кабінету на полотні (Prototyp-kabinet.dc.html):
+# ті самі стилі, розмітка й логіка; без макета пристрою. Справжні дані — kab_adapter.js.
+import re, sys
+SRC, OUT, ADAPTER = sys.argv[1], sys.argv[2], sys.argv[3]
+here = __file__.rsplit("/", 1)[0]
+t = open(SRC, encoding="utf-8").read()
+css = t[t.index("<helmet>") + 8:t.index("</helmet>")]
+css = re.sub(r"</?style>", "", css)
+css = re.sub(r"@font-face\{[^}]*/_blob/[^}]*\}\s*", "", css)
+x = t[t.index("<x-dc>") + 6:t.index("</x-dc>")]
+x = x[x.index("</helmet>") + 9:]
+
+
+def balanced(s, k):
+    depth = 0
+    for m in re.finditer(r"<div\b|</div>", s[k:]):
+        depth += 1 if m.group(0) == "<div" else -1
+        if depth == 0:
+            return s[k:k + m.end()]
+    raise SystemExit("unbalanced")
+
+
+markup = balanced(x, x.index('<div class="win"'))
+script = t[t.index("data-dc-script"):]
+script = script[script.index(">") + 1:script.index("</script>")]
+IMG = {"cada78102277e6446906568256cdd7ca": "hero.webp", "4e188dfe8aea30c8ed07af8ac4744bfa": "detail.webp",
+       "59a3ca7bdaddd4be7997415fb0cb2737": "tg.png"}
+for h, f in IMG.items():
+    markup = markup.replace("/_blob/" + h, "img/site/" + f)
+    script = script.replace("/_blob/" + h, "img/site/" + f)
+for tg in ("table", "thead", "tbody", "tr", "td", "th", "img"):
+    markup = re.sub(r"<(/?)%s\b" % tg, r"<\1x-%s" % tg, markup)
+
+
+def sub1(s, a, b, regex=False):
+    n = len(re.findall(a, s)) if regex else s.count(a)
+    assert n == 1, (a[:60], n)
+    return re.sub(a, lambda m: b, s) if regex else s.replace(a, b)
+
+
+# ── логіка: точки підключення справжніх даних
+script = sub1(script, 'var ROLE = "owner";   // owner | admin | master', "var ROLE = __A.role();")
+script = sub1(script, "class Component extends DCLogic", "__A.data();\nclass Component extends DCLogic")
+script = sub1(script, r"var MSCHED = \{[\s\S]*?\} \};", "var MSCHED = __A.msched(rep);", regex=True)
+script = sub1(script, "return { name: it[0], go: me.go(it[1]),", "return { name: it[0] + __A.soon(it[1]), go: me.go(it[1]),")
+script = sub1(script, 'name: nget("name", "ЛЕЗО"),', 'name: nget("name", __A.bizName("ЛЕЗО")),')
+script = sub1(script, "state: x.st, badge: badge(x.b) };",
+              "state: x.st, badge: badge(x.b), id: x.id, d: x.d, t: x.t };")
+script = sub1(script, "v.nSave = function () {\n      if (!nReady) return;",
+              "v.nSave = function () {\n      if (!nReady) return;\n"
+              "      if (__A.live) { __A.add({ day: nDay, time: nf.t, name: nMode === \"new\" ? String(nf.name || \"\").trim() : picked.name,"
+              " phone: nMode === \"new\" ? \"+380\" + nPh.d : picked.phone, svc: svcPicked.name, m: mShort,"
+              " com: String(nf.com || \"\").trim(), dep: depOn ? depN : 0, paid: depOn && !!nf.paid }); return; }")
+script = sub1(script, "v.qzSave = function () {\n      if (!qReady) return;",
+              "v.qzSave = function () {\n      if (!qReady) return;\n"
+              "      if (__A.live) { __A.add({ day: qDay, time: QZ.t, name: qPerson ? qPerson.name : qq.replace(/^@/, \"\"),"
+              " phone: qPerson ? qPerson.phone : \"\", svc: qS.name, m: String(qM.name).split(\" \")[0], com: \"з директу\", qz: 1 }); return; }")
+
+markup = sub1(markup, " · сьогодні {{todayN}}, вільних годин 3", " · сьогодні {{todayN}}")
+# ── розмітка: демо-ролі, «скоро», перенести/скасувати
+k = markup.index('<div class="main"')
+k = markup.index(">", k) + 1
+markup = markup[:k] + """
+        <div class="kdemo" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:12px;color:var(--dim,#9AAAA1)">
+          <span>Демо — увійти як:</span>
+          <sc-for list="{{demoRoles}}" as="o"><div onClick="{{o.pick}}" style="{{o.css}}">{{o.n}}</div></sc-for>
+          <a href="{{siteHref}}" target="_blank" rel="noopener" style="margin-left:auto;color:var(--accT,#C8A24A);font-size:13px">Сторінка закладу</a>
+          <div onClick="{{logout}}" style="cursor:pointer;font-size:13px;color:var(--dim,#9AAAA1);padding:6px 8px">Вийти</div>
+        </div>
+        <div style="{{soonCss}}">{{soonTxt}}</div>
+""" + markup[k:]
+k = markup.index('<sc-for list="{{p.soon}}" as="b"')
+e = markup.index("</sc-for>", k)
+markup = markup[:e] + """
+                <div style="{{b.actCss}}">
+                  <div onClick="{{b.moveGo}}" style="{{b.moveCss}}">{{b.moveTxt}}</div>
+                  <div onClick="{{b.cancelGo}}" style="{{b.cancelCss}}">{{b.cancelTxt}}</div>
+                </div>
+                <div style="{{b.mvCss}}">
+                  <div style="font-size:12px;color:var(--dim,#9AAAA1)">День</div>
+                  <div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:4px"><sc-for list="{{b.mvDays}}" as="x"><div onClick="{{x.pick}}" style="{{x.css}}">{{x.n}}</div></sc-for></div>
+                  <div style="font-size:12px;color:var(--dim,#9AAAA1)">Майстер</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{b.mvMs}}" as="x"><div onClick="{{x.pick}}" style="{{x.css}}">{{x.n}}</div></sc-for></div>
+                  <div style="font-size:12px;color:var(--dim,#9AAAA1)">Година</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{b.mvTimes}}" as="x"><div onClick="{{x.pick}}" style="{{x.css}}">{{x.n}}</div></sc-for></div>
+                  <div style="font-size:13px;color:var(--dim,#9AAAA1)">{{b.mvNote}}</div>
+                  <div onClick="{{b.mvSave}}" style="{{b.mvSaveCss}}">{{b.mvSaveTxt}}</div>
+                </div>
+              """ + markup[e:]
+css += "\n/* на сайті: без макета браузера */\n.win>div:first-child{display:none !important}\n"
+
+runtime = open(here + "/runtime.js", encoding="utf-8").read()
+adapter = open(ADAPTER, encoding="utf-8").read()
+html = """<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Кабінет закладу</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<style>
+%s
+html,body{margin:0;min-height:100%%;background:#0E1512}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<template id="tpl">%s</template>
+<script>%s</script>
+<script type="text/plain" id="logic">%s</script>
+<script>%s</script>
+</body>
+</html>
+""" % (css, markup, runtime, script.replace("</script", "<\\/script"), adapter)
+open(OUT, "w", encoding="utf-8").write(html)
+print("ok", len(html))
