@@ -818,8 +818,26 @@ def occupied(master_id):
     return busy
 
 
+def kab_mod():
+    """Модуль кабінету (база клієнтів). Без нього бот працює як раніше."""
+    try:
+        import kab
+        return kab
+    except ImportError:
+        return None
+
+
 def save_booking(d, chat_id, username):
+    kab = kab_mod()
     with db() as conn:
+        # картка клієнта: нового створюємо, відомому лишаємо імʼя з бази
+        if kab:
+            mine = d.get("for") != "other"
+            base = kab.client_touch(conn, d.get("name"), d.get("phone"),
+                                    username if mine else "", chat_id if mine else 0,
+                                    "bot", now().isoformat(timespec="seconds"))
+            if base:
+                d["name"] = base
         cur = conn.execute(
             "INSERT INTO bookings(chat_id, username, service, slot, name, phone,"
             " comment, created, master_id, master_name, price, minutes,"
@@ -1736,7 +1754,9 @@ def after_slot(chat_id, message_id, d):
     """Час обрано. Далі або звичайне питання імені, або гілка для своїх."""
     row = last_visit(chat_id=chat_id)
     if row and row["name"] and row["phone"]:
-        d["last_name"] = row["name"]
+        kab = kab_mod()
+        with db() as conn:
+            d["last_name"] = (kab.client_name(conn, row["phone"]) if kab else "") or row["name"]
         d["last_phone"] = row["phone"]
         screen_whofor(chat_id, message_id, d, row)
         return
@@ -2100,7 +2120,10 @@ def send_kabinet(chat_id):
     if not host:
         send(chat_id, "Кабінет ще не налаштований: немає адреси сервера.")
         return
-    import kab
+    kab = kab_mod()
+    if not kab:
+        send(chat_id, "Кабінет ще не встановлений на сервері.")
+        return
     tok = kab.new_login(os.path.dirname(HERE), os.path.basename(HERE), chat_id)
     url = "%s/%s/kabinet/?t=%s" % (host, os.path.basename(HERE), tok)
     send(chat_id, "Кабінет закладу. Посилання одноразове і діє 10 хвилин, "

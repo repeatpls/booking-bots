@@ -136,6 +136,23 @@ ok(c == 409, "двічі не скасовує")
 c, j, h = call("/lezo/kabinet/api/free?d=%s&s=cut&m=taras" % TOM, cookie=COOK)
 ok("17:00" in j["masters"][0]["times"], "година звільнилась")
 
+print("— база клієнтів")
+c, j, h = call("/lezo/kabinet/api/rows?a=%s&b=%s" % (TOM, TOM), cookie=COOK)
+cl = {x["phone"]: x for x in j["clients"]}
+ok("501112233" in cl and cl["501112233"]["name"] == "Петро" and cl["501112233"]["chat_id"] == 555, "старі записи стали картками (з Telegram)")
+ok(cl["501112233"]["source"] == "bot" and cl["671234567"]["source"] == "manual", "видно, звідки клієнт")
+c, j, h = call("/lezo/kabinet/api/add", {"name": "Ваня", "phone": "+38 (067) 123-45-67", "service": "cut",
+             "master": "taras", "day": TOM, "time": "18:00"}, cookie=COOK)
+r = con.execute("SELECT name FROM bookings WHERE id=?", (j["id"],)).fetchone()
+ok(r[0] == "Іван", "той самий номер — імʼя з бази, а не нове")
+c, j, h = call("/lezo/kabinet/api/note", {"phone": "0501112233", "note": "Просить тихо", "by": "Олег"}, cookie=COOK)
+r = con.execute("SELECT note, note_by FROM clients WHERE phone='501112233'").fetchone()
+ok(c == 200 and r[0] == "Просить тихо" and r[1] == "Олег", "нотатка зберігається з автором")
+c, j, h = call("/lezo/kabinet/api/client", {"name": "Олена", "phone": "0937776655", "tg": "@olena"}, cookie=COOK)
+ok(c == 200, "новий клієнт без запису")
+c, j, h = call("/lezo/kabinet/api/client", {"name": "Хтось", "phone": "+380937776655"}, cookie=COOK)
+ok(c == 409 and "Олена" in j["error"], "дубль номера не створює")
+
 print("— вихід")
 c, j, h = call("/lezo/kabinet/api/logout", {}, cookie=COOK)
 c, j, h = call("/lezo/kabinet/api/me", cookie=COOK)

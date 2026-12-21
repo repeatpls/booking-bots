@@ -7,7 +7,7 @@
   var BASE = location.pathname.replace(/\/?$/, "/");            // /<заклад>/kabinet/
   var NAME = BASE.split("/")[1];
   var INFO = null, ROWS = [], COMP = null;
-  var LIVE = { zap: 1, kli: 1, nov: 1 };                            // що вже працює по-справжньому
+  var LIVE = { zap: 1, kli: 1, nov: 1, nk: 1 };                            // що вже працює по-справжньому
   var MON = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
   var DAYS = ["Понеділок", "Вівторок", "Середа", "Четвер", "Пʼятниця", "Субота", "Неділя"];
   function api(p, body) {
@@ -38,18 +38,31 @@
   function masterById(id) { return (INFO.masters || []).filter(function (m) { return m.id === id; })[0] || null; }
   function short(nm) { return String(nm || "").split(" ")[0]; }
 
-  // записи бота → формат дизайну; клієнти — з тих самих записів, за телефоном
+  // клієнти — з бази клієнтів сервера (одна картка на номер); записи бота → формат дизайну
+  var CLIENTS = [], BYID = {};
+  var SRCN = { bot: "Телеграм-бот", site: "Сторінка закладу", manual: "Записали вручну" };
+  function bookSrc(r) {
+    if (r.source === "сайт") return "Записався сам на сайті";
+    if (!r.source && (r.chat_id || 0) > 0) return "Записався сам у боті";
+    return "Додав" + (r.source ? " " + r.source : "") + " у кабінеті";
+  }
   function build() {
-    var T = today(), people = {}, list = [], pid = 0;
+    var T = today(), people = {}, list = [], neg = 0;
+    BYID = {};
+    CLIENTS.forEach(function (c) {
+      var p = { id: c.id, name: c.name || "Клієнт", sex: c.sex === "ж" ? "ж" : "ч", phone: pretty(c.phone),
+        insta: c.ig ? "@" + c.ig : "—", tg: c.username ? "@" + c.username : (c.chat_id ? "Є в боті" : "—"),
+        visits: 0, spentN: 0, miss: 0, mst: [], firstIso: String(c.first_seen || "").slice(0, 10), lastIso: "",
+        note: c.note || "", _c: c };
+      people[c.phone] = p; BYID[p.id] = p;
+    });
     ROWS.filter(function (r) { return r.status === "new"; }).forEach(function (r) {
-      var key = digits(r.phone) || ("n:" + r.name);
-      var p = people[key];
+      var key = digits(r.phone), p = people[key];
       if (!p) {
-        p = people[key] = { id: ++pid, name: r.name || "Клієнт", sex: "ч", phone: pretty(r.phone),
-          insta: "—", tg: r.username ? "@" + r.username : "—", visits: 0, spentN: 0, miss: 0, mst: [],
-          firstIso: "", lastIso: "", note: "" };
+        p = people[key || ("n:" + r.name)] = { id: --neg, name: r.name || "Клієнт", sex: "ч", phone: pretty(r.phone), insta: "—",
+          tg: r.username ? "@" + r.username : "—", visits: 0, spentN: 0, miss: 0, mst: [], firstIso: "", lastIso: "", note: "", _c: null };
+        BYID[p.id] = p;
       }
-      if (r.username && p.tg === "—") p.tg = "@" + r.username;
       var d = String(r.slot || "").slice(0, 10), t = String(r.slot || "").slice(11, 16);
       var m = short(r.master_name || (masterById(r.master_id) || {}).name || "");
       if (m && p.mst.indexOf(m) < 0) p.mst.push(m);
@@ -61,7 +74,7 @@
       else { st = "підтверджено"; b = 0; }
       if (!p.firstIso || d < p.firstIso) p.firstIso = d;
       list.push({ id: r.id, d: d, t: t, p: p.id, what: r.service || "", m: m, sum: priceN ? uah(priceN) : (r.price || "—"),
-                  st: st, b: b, src: r.source || "", com: r.comment || "", rec: null });
+                  st: st, b: b, src: bookSrc(r), com: r.comment || "", rec: null });
     });
     var P = Object.keys(people).map(function (k) {
       var p = people[k], f = p.firstIso.split("-"), l = p.lastIso.split("-");
@@ -69,9 +82,9 @@
       p.last = p.lastIso ? (+l[2]) + " " + MON[+l[1] - 1] : "ще не був";
       if (p.lastIso) p.ago = Math.round((new Date(T) - new Date(p.lastIso)) / 864e5);
       p.spent = uah(p.spentN); p.dep = uah(0);
-      p.tag = p.visits ? (p.visits + " " + (p.visits === 1 ? "візит" : p.visits < 5 ? "візити" : "візитів")
-                          + (p.mst.length ? " · ходить до " + p.mst.join(", ") : ""))
-                       : "новий";
+      var src = p._c && SRCN[p._c.source] ? "прийшов через " + SRCN[p._c.source] : "";
+      p.tag = [p.visits ? p.visits + " " + (p.visits === 1 ? "візит" : p.visits < 5 ? "візити" : "візитів") : "новий",
+               p.mst.length ? "ходить до " + p.mst.join(", ") : "", src].filter(Boolean).join(" · ");
       return p;
     });
     return { B: list, P: P };
@@ -80,6 +93,28 @@
   var A = window.__A = {
     live: true,
     role: function () { var r = role(); return r === "owner" ? "owner" : "master"; },
+    note: function (pid, text) {
+      var p = BYID[pid]; if (!p || !p._c) { COMP.setState({ msg: "Цього клієнта ще немає в базі: спершу додайте номер телефону." }); return; }
+      api("note", { phone: p._c.phone, note: text, by: byName() }).then(function (j) {
+        if (j._code === 200) return reload().then(function () { COMP.setState({ pnDraft: null, msg: "Нотатку збережено." }); });
+        COMP.setState({ msg: j.error || "Не вдалося зберегти нотатку." });
+      });
+    },
+    noteMeta: function (pid) {
+      var c = (BYID[pid] || {})._c; if (!c || !c.note_at) return "";
+      var d = String(c.note_at).slice(0, 10).split("-");
+      return (c.note_by || "Хтось") + ", " + (+d[2]) + " " + MON[+d[1] - 1];
+    },
+    newClient: function (o) {
+      api("client", { name: o.name, phone: o.phone, tg: o.tg, ig: o.ig, note: o.note, sex: o.sex, by: byName() }).then(function (j) {
+        if (j._code !== 200) { COMP.setState({ __err: j.error || "Не вдалося додати клієнта." }); return; }
+        return reload().then(function () {
+          var p = CLIENTS.filter(function (c) { return c.phone === digits(o.phone); })[0];
+          if (o.then === "zap" && p) COMP.setState({ __err: "", s: "nov", dd: null, nf: { mode: "base", pid: p.id, q: "" }, msg: "" });
+          else COMP.setState({ __err: "", s: "kli", nf: {}, dd: null, person: null, msg: "Клієнт доданий у базу: " + o.name + "." });
+        });
+      });
+    },
     soon: function (k) { return LIVE[k] ? "" : " · скоро"; },
     bizName: function (d) { return INFO.business || d; },
     // підміна демо-даних дизайну справжніми; викликається перед класом Component
@@ -143,7 +178,7 @@
   function reload() {
     var T = today();
     return api("rows?a=" + shift(T, -180) + "&b=" + shift(T, 120)).then(function (j) {
-      ROWS = j.rows || [];
+      ROWS = j.rows || []; CLIENTS = j.clients || [];
       var X = build();
       window.BBASE = X.B; window.BALL = X.B; window.PBASE = X.P;
       if (COMP) COMP.forceUpdate();
@@ -235,11 +270,22 @@
       if (v.p && v.p.soon) v.p.soon.forEach(function (b) {
         if (!b.id) return;
         rowActs(b);
+        var bk = (window.BBASE || []).filter(function (x) { return x.id === b.id; })[0];
+        b.srcTxt = bk ? bk.src : "";
         b.cancelTxt = ARM === b.id ? "Точно скасувати? Натисніть ще раз" : "Скасувати";
         b.cancelCss = "padding:6px 11px;border-radius:calc(9px * var(--rk,1));font-size:13px;cursor:pointer;"
           + (ARM === b.id ? "background:var(--badbg,#231C18);color:var(--bad,#D98A7A);border:1px solid var(--bad,#D98A7A)" : "border:1px solid var(--line,#26332C);color:var(--dim,#9AAAA1)");
         b.moveCss = "padding:6px 11px;border-radius:calc(9px * var(--rk,1));font-size:13px;cursor:pointer;border:1px solid var(--line,#26332C);color:var(--accT,#C8A24A)";
       });
+      if (v.p && BYID[S.person] && BYID[S.person]._c) {
+        var c = BYID[S.person]._c;
+        if (!c.username && c.chat_id) {
+          v.p.tgHref = "tg://user?id=" + c.chat_id;
+          v.p.tgCss = "display:inline-block;margin-top:9px;border:1px solid var(--line,#26332C);border-radius:calc(9px * var(--rk,1));padding:7px 11px;font-size:13px;color:var(--accT,#C8A24A);text-decoration:none;cursor:pointer";
+          v.p.tgNo = "display:none";
+        }
+      }
+      if (S.__err && v.kWhy !== undefined) { v.kWhy = S.__err; v.kWhyCss = "font-size:13px;line-height:1.5;color:var(--bad,#D98A7A)"; }
       if (S.__err) { v.nWhy = S.__err; v.nWhyCss = "font-size:13px;line-height:1.5;color:var(--bad,#D98A7A)"; if (v.qzSum !== undefined) v.qzSum = S.__err; }
       if (S.__busy) { v.nWhy = "Записую…"; }
       // вхід і демо-ролі
@@ -292,7 +338,12 @@
     }
     INFO = j;
     return reload().then(start);
-  }).catch(function () {
-    document.getElementById("app").innerHTML = "<p style='padding:40px;font-family:sans-serif'>Немає звʼязку із сервером. Оновіть сторінку.</p>";
+  }).catch(function (e) {
+    // показуємо саму причину: так її видно без консолі браузера
+    var why = String((e && (e.stack || e.message)) || e).slice(0, 600).replace(/</g, "&lt;");
+    var net = e && e.name === "TypeError" && /fetch/i.test(String(e.message));
+    document.getElementById("app").innerHTML = "<div style='padding:40px;font-family:sans-serif;color:#E8E3D8;line-height:1.5'>"
+      + (net ? "Немає звʼязку із сервером. Оновіть сторінку." : "Кабінет не відкрився через помилку на сторінці. Надішліть цей текст розробнику:")
+      + "<pre style='white-space:pre-wrap;font-size:12px;opacity:.8;margin-top:12px'>" + why + "</pre></div>";
   });
 })();

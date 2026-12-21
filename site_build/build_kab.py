@@ -57,6 +57,16 @@ script = sub1(script, "v.qzSave = function () {\n      if (!qReady) return;",
               " phone: qPerson ? qPerson.phone : \"\", svc: qS.name, m: String(qM.name).split(\" \")[0], com: \"з директу\", qz: 1 }); return; }")
 
 markup = sub1(markup, " · сьогодні {{todayN}}, вільних годин 3", " · сьогодні {{todayN}}")
+script = sub1(script, "    v.pNoteSave = function () {\n      if (!pnDirty) return;",
+              "    v.pNoteSave = function () {\n      if (!pnDirty) return;\n      if (__A.live) { __A.note(pid0, pnDraft.trim()); return; }")
+script = sub1(script, '(pnBase ? "Олена, 12 грудня" : "Ще порожньо")', '(pnBase ? __A.noteMeta(pid0) : "Ще порожньо")')
+script = sub1(script, "    var kMake = function (then) {",
+              "    var kMake = function (then) {\n      if (__A.live) { __A.newClient({ name: kName, phone: \"+380\" + nPh.d,"
+              " tg: String(nf.tg || \"\").trim(), ig: String(nf.ig || \"\").trim(), note: String(nf.note || \"\").trim(),"
+              " sex: nf.sex || \"ч\", then: then }); return; }")
+# «Оплати»: лише те, що справді оплачено або чекає передоплати (майбутній візит — ще не оплата)
+script = sub1(script, "pays: mine.filter(function (x) { return x.b !== 2; })",
+              "pays: mine.filter(function (x) { return x.b !== 2 && (x.d < TODAY || x.st === \"оплачено\" || x.b === 1); })")
 # ── розмітка: демо-ролі, «скоро», перенести/скасувати
 k = markup.index('<div class="main"')
 k = markup.index(">", k) + 1
@@ -73,6 +83,7 @@ k = markup.index('<sc-for list="{{p.soon}}" as="b"')
 e = markup.index("</sc-for>", k)
 markup = markup[:e] + """
                 <div style="{{b.actCss}}">
+                  <div style="font-size:12px;color:var(--dim,#9AAAA1);align-self:center;margin-right:6px">{{b.srcTxt}}</div>
                   <div onClick="{{b.moveGo}}" style="{{b.moveCss}}">{{b.moveTxt}}</div>
                   <div onClick="{{b.cancelGo}}" style="{{b.cancelCss}}">{{b.cancelTxt}}</div>
                 </div>

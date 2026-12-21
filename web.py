@@ -766,7 +766,8 @@ class Handler(BaseHTTPRequestHandler):
             if not re.match(r"^\d{4}-\d{2}-\d{2}$", a) or \
                     not re.match(r"^\d{4}-\d{2}-\d{2}$", b):
                 return self.reply(400, {"error": "bad range"})
-            return self.reply(200, {"rows": kab.rows(CLIENTS, name, a, b)})
+            return self.reply(200, {"rows": kab.rows(CLIENTS, name, a, b),
+                                    "clients": kab.clients_list(CLIENTS, name)})
         if what == "free":
             g = lambda k: (q.get(k) or [""])[0]
             try:
@@ -811,7 +812,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "bad json"})
         by = str(body.get("by") or "").strip()[:40] or "працівник"
         W = sys.modules[__name__]
-        fn = {"add": kab.do_add, "cancel": kab.do_cancel, "move": kab.do_move}.get(rest[1])
+        fn = {"add": kab.do_add, "cancel": kab.do_cancel, "move": kab.do_move,
+              "note": kab.do_note, "client": kab.do_client}.get(rest[1])
         if not fn:
             return self.reply(404, {"error": "not found"})
         code, out = fn(cfg, W, name, body, by)
@@ -967,6 +969,13 @@ class Handler(BaseHTTPRequestHandler):
         want = [iso for iso, label in fr if label == hhmm]
         if not want:
             return self.reply(409, {"error": "Цю годину щойно зайняли. Оберіть іншу."})
+        # клієнт уже є в базі — імʼя беремо звідти, щоб скрізь було однакове
+        kc = kab.rw(CLIENTS, name)
+        try:
+            who = kab.client_touch(kc, who, phone, source="site") or who
+            kc.commit()
+        finally:
+            kc.close()
         claim = uuid.uuid4().hex[:16]
         comment = (body.get("comment") or "").strip()[:500]
         bid = add_booking(name, {

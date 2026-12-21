@@ -31,9 +31,79 @@ def ensure(conn):
         token TEXT PRIMARY KEY, uid INTEGER, created REAL, used INTEGER DEFAULT 0)""")
     conn.execute("""CREATE TABLE IF NOT EXISTS web_sess(
         sid TEXT PRIMARY KEY, uid INTEGER, created REAL)""")
+    conn.execute(CLIENTS_SQL)
     conn.execute("""CREATE TABLE IF NOT EXISTS web_events(
         id INTEGER PRIMARY KEY AUTOINCREMENT, booking_id INTEGER, kind TEXT,
         old_slot TEXT, by TEXT, created TEXT, done INTEGER DEFAULT 0)""")
+
+
+# ─── база клієнтів: одна картка на номер телефону ─────────────────────
+CLIENTS_SQL = """CREATE TABLE IF NOT EXISTS clients(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT UNIQUE, name TEXT,
+    username TEXT, chat_id INTEGER, ig TEXT, sex TEXT, source TEXT,
+    first_seen TEXT, note TEXT, note_by TEXT, note_at TEXT)"""
+
+
+def pkey(phone):
+    """Ключ клієнта — останні 9 цифр номера (067…, +38067…, 38067… — одна людина)."""
+    d = re.sub(r"\D", "", str(phone or ""))
+    return d[-9:] if len(d) >= 9 else ""
+
+
+def client_touch(conn, name, phone, username="", chat_id=0, source="", when=""):
+    """Новий клієнт — створюємо; відомий — дописуємо порожні поля.
+
+    Повертає імʼя з бази: воно одне скрізь (бот, сайт, кабінет).
+    """
+    conn.execute(CLIENTS_SQL)
+    k = pkey(phone)
+    name = str(name or "").strip()
+    if not k:
+        return name
+    username = str(username or "").strip().lstrip("@")
+    chat_id = int(chat_id or 0)
+    if chat_id:
+        # той самий Telegram уже привʼязаний до іншого номера — це запис «за іншу людину»
+        other = conn.execute("SELECT 1 FROM clients WHERE chat_id=? AND phone!=?",
+                             (chat_id, k)).fetchone()
+        if other:
+            chat_id, username = 0, ""
+    r = conn.execute("SELECT * FROM clients WHERE phone=?", (k,)).fetchone()
+    if r:
+        conn.execute("UPDATE clients SET"
+                     " name = CASE WHEN COALESCE(name,'')='' THEN ? ELSE name END,"
+                     " username = CASE WHEN COALESCE(username,'')='' THEN ? ELSE username END,"
+                     " chat_id = CASE WHEN COALESCE(chat_id,0)=0 THEN ? ELSE chat_id END"
+                     " WHERE phone=?", (name, username, chat_id, k))
+        return r[2] or name
+    conn.execute("INSERT INTO clients(phone, name, username, chat_id, source, first_seen)"
+                 " VALUES(?,?,?,?,?,?)",
+                 (k, name, username, chat_id, source,
+                  when or time.strftime("%Y-%m-%dT%H:%M:%S")))
+    return name
+
+
+def client_name(conn, phone):
+    conn.execute(CLIENTS_SQL)
+    r = conn.execute("SELECT name FROM clients WHERE phone=?", (pkey(phone),)).fetchone()
+    return r[0] if r and r[0] else ""
+
+
+def source_of(r):
+    src = (r["source"] if "source" in r.keys() else "") or ""
+    if src == "сайт":
+        return "site"
+    if not src and (r["chat_id"] or 0) > 0:
+        return "bot"
+    return "manual"
+
+
+def sync_clients(conn):
+    """Старі записи → картки клієнтів (лише тих, кого ще немає)."""
+    conn.execute(CLIENTS_SQL)
+    for r in conn.execute("SELECT * FROM bookings WHERE status!='cancelled' ORDER BY id").fetchall():
+        client_touch(conn, r["name"], r["phone"], r["username"] if "username" in r.keys() else "",
+                     r["chat_id"] or 0, source_of(r), r["created"] or r["slot"] or "")
 
 
 def rw(clients, name):
@@ -238,6 +308,12 @@ def do_add(cfg, W, name, body, by):
     if full and dep > full:
         return 400, {"error": "Передоплата більша за вартість."}
     paid = 1 if (dep and body.get("paid")) else 0
+    conn = rw(W.CLIENTS, name)
+    try:
+        who = client_touch(conn, who, phone, source="manual") or who
+        conn.commit()
+    finally:
+        conn.close()
     claim = uuid.uuid4().hex[:16]
     bid = W.add_booking(name, {
         "chat_id": 0, "username": "", "service": sv.get("name", ""),
@@ -318,6 +394,12 @@ def do_move(cfg, W, name, body, by):
     if full and dep > full:
         return 400, {"error": "Передоплата більша за вартість."}
     paid = 1 if (dep and body.get("paid")) else 0
+    conn = rw(W.CLIENTS, name)
+    try:
+        who = client_touch(conn, who, phone, source="manual") or who
+        conn.commit()
+    finally:
+        conn.close()
     claim = uuid.uuid4().hex[:16]
     bid = W.add_booking(name, {
         "chat_id": 0, "username": "", "service": sv.get("name", ""),
@@ -412,3 +494,55 @@ def free(cfg, W, name, day, sid, mid, skip=None):
         t = slots.free_times(cfg, day, m, sid, b.get(m.get("id") or "", set()), n, z)
         out.append({"id": m.get("id"), "name": m.get("name"), "times": [x[1] for x in t]})
     return out
+
+
+def clients_list(clients, name):
+    conn = rw(clients, name)
+    try:
+        sync_clients(conn)
+        conn.commit()
+        return [dict(r) for r in conn.execute("SELECT * FROM clients ORDER BY id")]
+    finally:
+        conn.close()
+
+
+def do_note(cfg, W, name, body, by):
+    k = pkey(body.get("phone"))
+    note = str(body.get("note") or "").strip()[:400]
+    conn = rw(W.CLIENTS, name)
+    try:
+        cur = conn.execute("UPDATE clients SET note=?, note_by=?, note_at=? WHERE phone=?",
+                           (note, by, time.strftime("%Y-%m-%dT%H:%M:%S"), k))
+        conn.commit()
+        if cur.rowcount != 1:
+            return 404, {"error": "Немає такого клієнта."}
+    finally:
+        conn.close()
+    return 200, {"ok": True}
+
+
+def do_client(cfg, W, name, body, by):
+    """«Новий клієнт» з кабінету: картка без запису."""
+    who = str(body.get("name") or "").strip()[:80]
+    k = pkey(body.get("phone"))
+    if len(who) < 2:
+        return 400, {"error": "Впишіть імʼя."}
+    if not k:
+        return 400, {"error": "Впишіть справжній номер телефону."}
+    conn = rw(W.CLIENTS, name)
+    try:
+        r = conn.execute("SELECT name FROM clients WHERE phone=?", (k,)).fetchone()
+        if r:
+            return 409, {"error": "Цей номер уже в базі: %s." % (r[0] or "без імені")}
+        conn.execute("INSERT INTO clients(phone, name, username, ig, sex, source, first_seen,"
+                     " note, note_by, note_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                     (k, who, str(body.get("tg") or "").strip().lstrip("@")[:40],
+                      str(body.get("ig") or "").strip().lstrip("@")[:40],
+                      "ж" if body.get("sex") == "ж" else "ч", "manual",
+                      time.strftime("%Y-%m-%dT%H:%M:%S"),
+                      str(body.get("note") or "").strip()[:400], by,
+                      time.strftime("%Y-%m-%dT%H:%M:%S")))
+        conn.commit()
+    finally:
+        conn.close()
+    return 200, {"ok": True}
