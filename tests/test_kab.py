@@ -7,7 +7,7 @@ def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ")
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 W = tempfile.mkdtemp()
-for f in ("web.py", "slots.py", "miniapp.html", "kab.py"):
+for f in ("web.py", "slots.py", "miniapp.html", "kab.py", "media.py"):
     shutil.copy(os.path.join(SRC, f), W)
 open(os.path.join(W, "kabinet.html"), "w").write("<!doctype html><title>kab</title>")
 

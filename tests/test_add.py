@@ -7,7 +7,7 @@ from http.server import ThreadingHTTPServer
 
 W = tempfile.mkdtemp()
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-for f in ("web.py", "slots.py", "bot.py", "kab.py"):
+for f in ("web.py", "slots.py", "bot.py", "kab.py", "media.py"):
     shutil.copy(os.path.join(SRC, f), W)
 shutil.copy(os.path.join(SRC, "miniapp.html"), W)
 os.makedirs(os.path.join(W, "clients", "lezo"))

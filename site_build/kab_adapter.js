@@ -6,8 +6,8 @@
   "use strict";
   var BASE = location.pathname.replace(/\/?$/, "/");            // /<заклад>/kabinet/
   var NAME = BASE.split("/")[1];
-  var INFO = null, ROWS = [], COMP = null;
-  var LIVE = { zap: 1, kli: 1, nov: 1, nk: 1 };                            // що вже працює по-справжньому
+  var INFO = null, ROWS = [], COMP = null, PAGE0 = null;
+  var LIVE = { zap: 1, kli: 1, nov: 1, nk: 1, stor: 1 };                            // що вже працює по-справжньому
   var MON = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
   var DAYS = ["Понеділок", "Вівторок", "Середа", "Четвер", "Пʼятниця", "Субота", "Неділя"];
   function api(p, body) {
@@ -40,7 +40,7 @@
 
   // клієнти — з бази клієнтів сервера (одна картка на номер); записи бота → формат дизайну
   var CLIENTS = [], BYID = {};
-  var SRCN = { bot: "Телеграм-бот", site: "Сторінка закладу", manual: "Записали вручну" };
+  var SRCN = { bot: "прийшов через Телеграм-бот", site: "прийшов через сторінку закладу", manual: "записали вручну" };
   function bookSrc(r) {
     if (r.source === "сайт") return "Записався сам на сайті";
     if (!r.source && (r.chat_id || 0) > 0) return "Записався сам у боті";
@@ -51,7 +51,7 @@
     BYID = {};
     CLIENTS.forEach(function (c) {
       var p = { id: c.id, name: c.name || "Клієнт", sex: c.sex === "ж" ? "ж" : "ч", phone: pretty(c.phone),
-        insta: c.ig ? "@" + c.ig : "—", tg: c.username ? "@" + c.username : (c.chat_id ? "Є в боті" : "—"),
+        insta: c.ig ? "@" + c.ig : "—", tg: c.username ? "@" + c.username : (c.chat_id ? (c.tg_name || c.name || "Telegram") + " · без ніку" : "—"),
         visits: 0, spentN: 0, miss: 0, mst: [], firstIso: String(c.first_seen || "").slice(0, 10), lastIso: "",
         note: c.note || "", _c: c };
       people[c.phone] = p; BYID[p.id] = p;
@@ -82,7 +82,7 @@
       p.last = p.lastIso ? (+l[2]) + " " + MON[+l[1] - 1] : "ще не був";
       if (p.lastIso) p.ago = Math.round((new Date(T) - new Date(p.lastIso)) / 864e5);
       p.spent = uah(p.spentN); p.dep = uah(0);
-      var src = p._c && SRCN[p._c.source] ? "прийшов через " + SRCN[p._c.source] : "";
+      var src = p._c && SRCN[p._c.source] ? SRCN[p._c.source] : "";
       p.tag = [p.visits ? p.visits + " " + (p.visits === 1 ? "візит" : p.visits < 5 ? "візити" : "візитів") : "новий",
                p.mst.length ? "ходить до " + p.mst.join(", ") : "", src].filter(Boolean).join(" · ");
       return p;
@@ -256,6 +256,114 @@
     return false;
   }
 
+
+  // ─── «Сторінка закладу»: чернетка на сервері, одна публікація для «Вмісту» і «Вигляду» ───
+  var SRV = { dirty: false, fresh: true }, MEDIA = {}, SENT = "", SAVE_T = null, SAVING = null, PG_MSG = "";
+  var MURL = function (fn) { return "/" + NAME + "/site/m/" + fn; };
+  var urlOf = function (m) { if (!m || !m.src) return ""; var u = MURL(m.src.m || m.src.l || m.src.s); MEDIA[u] = m; return u; };
+  var PCKEYS = ["name", "sub", "city", "street", "how", "lead", "about", "ctaT", "phone", "ig", "tg", "galSub"];
+  function pcFrom(d) {
+    var o = { logo: d.logo === 1 ? 1 : (d.logo && d.logo.src ? d.logo : 0), faq: (d.faq || []).map(function (f) { return { q: f.q, a: f.a }; }) };
+    PCKEYS.forEach(function (k) { o[k] = d[k] || ""; });
+    return o;
+  }
+  function phFrom(d) {
+    return { hero: d.hero === "none" ? "" : d.hero && d.hero.src ? urlOf(d.hero) : (window.PHOTO0 || {}).hero || "",
+             heroPos: d.heroPos || "center",
+             detail: d.detail === "none" ? "" : d.detail && d.detail.src ? urlOf(d.detail) : (window.PHOTO0 || {}).detail || "",
+             detailPos: d.detailPos || "center",
+             gal: (d.gal || []).map(urlOf) };
+  }
+  function toServer() {
+    var S = COMP.state, pc = S.pcDraft || S.pcPub, ph = S.fph || window.PHOTO0 || {};
+    if (!pc) return null;
+    var med = function (u, def) { return !u ? "none" : MEDIA[u] ? MEDIA[u] : null; };   // null — фото з дизайну
+    var o = {}; PCKEYS.forEach(function (k) { o[k] = pc[k] || ""; });
+    o.faq = pc.faq || []; o.logo = pc.logo === 1 ? 1 : (pc.logo && pc.logo.src ? pc.logo : null);
+    o.hero = med(ph.hero); o.heroPos = ph.heroPos || "center";
+    o.detail = med(ph.detail); o.detailPos = ph.detailPos || "center";
+    o.gal = (ph.gal || []).map(function (u) { return MEDIA[u]; }).filter(Boolean);
+    o.tpl = +(S.tpl || (S.pub && S.pub.tpl) || window.TPL_DEF || 1);
+    return o;
+  }
+  function saveNow() {
+    var d = toServer(); if (!d) return Promise.resolve();
+    var j = JSON.stringify(d); if (j === SENT) return SAVING || Promise.resolve();
+    SENT = j;
+    SAVING = api("page", { draft: d }).then(function (r) {
+      if (r._code === 200) { SRV.dirty = r.dirty; SRV.fresh = false; }
+      else PG_MSG = r.error || "Не вдалося зберегти чернетку.";
+      SAVING = null; if (COMP) COMP.forceUpdate();
+    }).catch(function () { SAVING = null; PG_MSG = "Немає звʼязку із сервером — зміни не збережені."; COMP.forceUpdate(); });
+    return SAVING;
+  }
+  function saveSoon() { clearTimeout(SAVE_T); SAVE_T = setTimeout(saveNow, 600); }
+  function applyPage(st, comp) {
+    SRV.dirty = st.dirty; SRV.fresh = st.fresh;
+    if (st.fresh) return;                                     // нічого не збережено — показуємо тексти дизайну
+    var pub = st.pub || st.draft;
+    comp.state.pcPub = pcFrom(pub);
+    comp.state.pcDraft = st.dirty ? pcFrom(st.draft) : null;
+    comp.state.fph = phFrom(st.draft);
+    comp.state.tpl = st.draft.tpl || 1;
+    SENT = JSON.stringify(st.draft);
+  }
+  function upload(file, kind) {
+    return fetch(BASE + "api/media?kind=" + kind, { method: "POST", body: file, credentials: "same-origin",
+      headers: { "Content-Type": file.type || "application/octet-stream" } })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j._code = r.status; return j; }); });
+  }
+  A.upPhoto = function (file, minW, done, err) {
+    if (!/^image\//.test(file.type || "")) return err("Це не фото. Оберіть JPG, PNG або WEBP.");
+    if (file.size > 15 * 1024 * 1024) return err("Файл більший за 15 МБ. Оберіть інше фото.");
+    err("Завантажую фото…");
+    upload(file, "gal").then(function (j) {
+      if (j._code !== 200) return err(j.error || "Не вдалося завантажити фото.");
+      if (j.w < minW) return err("Фото замале: " + j.w + " px завширшки, а треба від " + minW + " px — інакше на компʼютері воно буде розмитим.");
+      done(urlOf(j), j.w, j.h); saveSoon();
+    }).catch(function () { err("Немає звʼязку із сервером."); });
+  };
+  function pageBar(v) {
+    var dirty = SRV.dirty || !!SAVE_T && SENT !== JSON.stringify(toServer());
+    v.pcBarCss = String(v.pcBarCss || "").replace(/background:[^;]*;border:1px solid [^;"]*/, dirty
+      ? "background:var(--accbg,#2A2415);border:1px solid var(--acc,#C8A24A)" : "background:var(--card,#131C18);border:1px solid var(--line2,#1C2621)");
+    v.pcBarTxt = PG_MSG || (SAVING ? "Зберігаю чернетку…" : dirty ? "Є зміни, яких клієнти ще не бачать" : "Усе опубліковано — клієнти бачать саме це");
+    v.pcPubCss = "border-radius:calc(10px * var(--rk,1));padding:9px 16px;font-size:14px;font-weight:600;"
+      + (dirty ? "cursor:pointer;background:var(--acc,#C8A24A);color:var(--onacc,#101914)" : "cursor:default;background:var(--card2,#1A231E);color:var(--dim2,#5A6B61)");
+    v.pcUndoCss = dirty ? "cursor:pointer;font-size:13px;color:var(--dim,#9AAAA1);padding:6px 4px" : "display:none";
+    var dPub = v.pcPublish, dUndo = v.pcUndo;
+    v.pcPublish = function () {
+      if (!dirty) return;
+      clearTimeout(SAVE_T); SAVE_T = null;
+      Promise.resolve(saveNow()).then(function () { return api("publish", { by: byName() }); }).then(function (r) {
+        if (r._code !== 200) { PG_MSG = r.error || "Не вдалося опублікувати."; return COMP.forceUpdate(); }
+        SRV.dirty = false; PG_MSG = ""; dPub();
+        COMP.setState({ pcPub: COMP.state.pcDraft || COMP.state.pcPub, pcDraft: null, pcMsg: "Опубліковано. Сторінка вже показує нове." });
+      });
+    };
+    v.pcUndo = function () {
+      clearTimeout(SAVE_T); SAVE_T = null;
+      api("undo", {}).then(function (r) {
+        if (r._code !== 200) return;
+        dUndo(); applyPage(r, COMP); SENT = JSON.stringify(r.draft);
+        COMP.setState({ pcMsg: "Зміни скасовано." });
+      });
+    };
+    // логотип: справжній файл
+    var pc = COMP.state.pcDraft || COMP.state.pcPub || {};
+    v.pcLogo = pc.logo === 1; v.pcLogoImgOn = !!(pc.logo && pc.logo.src); v.pcLogoSrc = pc.logo && pc.logo.src ? MURL(pc.logo.src.s) : "";
+    v.pcNoLogo = !pc.logo;
+    v.pcLogoUp = function (e) {
+      var f = e && e.target && e.target.files ? e.target.files[0] : null; if (!f) return;
+      PG_MSG = "Завантажую логотип…"; COMP.forceUpdate();
+      upload(f, "logo").then(function (j) {
+        PG_MSG = j._code === 200 ? "" : (j.error || "Не вдалося завантажити логотип.");
+        if (j._code === 200) { var cur = COMP.state.pcDraft || COMP.state.pcPub, nx = {}, k; for (k in cur) nx[k] = cur[k]; nx.logo = j; COMP.setState({ pcDraft: nx }); }
+        else COMP.forceUpdate();
+      });
+    };
+  }
+
   function wrap(comp) {
     var orig = comp.renderVals.bind(comp);
     comp.renderVals = function () {
@@ -280,8 +388,9 @@
       if (v.p && BYID[S.person] && BYID[S.person]._c) {
         var c = BYID[S.person]._c;
         if (!c.username && c.chat_id) {
-          v.p.tgHref = "tg://user?id=" + c.chat_id;
-          v.p.tgCss = "display:inline-block;margin-top:9px;border:1px solid var(--line,#26332C);border-radius:calc(9px * var(--rk,1));padding:7px 11px;font-size:13px;color:var(--accT,#C8A24A);text-decoration:none;cursor:pointer";
+          // ніку немає: відкриваємо чат за номером телефону (Telegram знаходить людину за ним)
+          v.p.tgHref = "https://t.me/+380" + c.phone;
+          v.p.tgCss = "display:inline-block;font-size:15px;margin-top:3px;color:var(--accT,#C8A24A);text-decoration:underline;text-underline-offset:3px;cursor:pointer;word-break:break-all";
           v.p.tgNo = "display:none";
         }
       }
@@ -297,6 +406,7 @@
       v.logout = function () { api("logout", {}).then(function () { location.reload(); }); };
       v.siteHref = INFO.site;
       v.bizLink = location.host + INFO.site;
+      if (v.pcBarCss !== undefined) pageBar(v);
       return v;
     };
   }
@@ -314,6 +424,12 @@
     if (INFO.bot) comp.state.tgb = { u: INFO.bot, n: INFO.business };   // бот уже підключений
     window.addEventListener("resize", function () { var d = dev(); if (d !== comp.state.dev) comp.setState({ dev: d }); });
     wrap(comp);
+    if (PAGE0) applyPage(PAGE0, comp);
+    var ss = comp.setState.bind(comp);
+    comp.setState = function (p, cb) {
+      ss(p, cb);
+      if (p && (p.pcDraft !== undefined || p.fph !== undefined || p.pub !== undefined || p.lookT !== undefined || p.tpl !== undefined)) saveSoon();
+    };
     var tpl = document.createElement("div");
     tpl.innerHTML = document.getElementById("tpl").innerHTML;
     DCMount(document.getElementById("app"), tpl, comp);
@@ -337,7 +453,7 @@
       return gate(/[?&]e=1/.test(location.search) ? "Посилання вже використане або застаріло. Попросіть нове." : "");
     }
     INFO = j;
-    return reload().then(start);
+    return Promise.all([reload(), api("page").then(function (p) { if (p._code === 200) PAGE0 = p; })]).then(start);
   }).catch(function (e) {
     // показуємо саму причину: так її видно без консолі браузера
     var why = String((e && (e.stack || e.message)) || e).slice(0, 600).replace(/</g, "&lt;");

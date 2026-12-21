@@ -31,7 +31,7 @@ def ensure(conn):
         token TEXT PRIMARY KEY, uid INTEGER, created REAL, used INTEGER DEFAULT 0)""")
     conn.execute("""CREATE TABLE IF NOT EXISTS web_sess(
         sid TEXT PRIMARY KEY, uid INTEGER, created REAL)""")
-    conn.execute(CLIENTS_SQL)
+    clients_table(conn)
     conn.execute("""CREATE TABLE IF NOT EXISTS web_events(
         id INTEGER PRIMARY KEY AUTOINCREMENT, booking_id INTEGER, kind TEXT,
         old_slot TEXT, by TEXT, created TEXT, done INTEGER DEFAULT 0)""")
@@ -41,7 +41,14 @@ def ensure(conn):
 CLIENTS_SQL = """CREATE TABLE IF NOT EXISTS clients(
     id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT UNIQUE, name TEXT,
     username TEXT, chat_id INTEGER, ig TEXT, sex TEXT, source TEXT,
-    first_seen TEXT, note TEXT, note_by TEXT, note_at TEXT)"""
+    first_seen TEXT, note TEXT, note_by TEXT, note_at TEXT, tg_name TEXT)"""
+
+
+def clients_table(conn):
+    conn.execute(CLIENTS_SQL)
+    have = {r[1] for r in conn.execute("PRAGMA table_info(clients)")}
+    if "tg_name" not in have:
+        conn.execute("ALTER TABLE clients ADD COLUMN tg_name TEXT")
 
 
 def pkey(phone):
@@ -50,12 +57,12 @@ def pkey(phone):
     return d[-9:] if len(d) >= 9 else ""
 
 
-def client_touch(conn, name, phone, username="", chat_id=0, source="", when=""):
+def client_touch(conn, name, phone, username="", chat_id=0, source="", when="", tg_name=""):
     """Новий клієнт — створюємо; відомий — дописуємо порожні поля.
 
     Повертає імʼя з бази: воно одне скрізь (бот, сайт, кабінет).
     """
-    conn.execute(CLIENTS_SQL)
+    clients_table(conn)
     k = pkey(phone)
     name = str(name or "").strip()
     if not k:
@@ -67,24 +74,26 @@ def client_touch(conn, name, phone, username="", chat_id=0, source="", when=""):
         other = conn.execute("SELECT 1 FROM clients WHERE chat_id=? AND phone!=?",
                              (chat_id, k)).fetchone()
         if other:
-            chat_id, username = 0, ""
+            chat_id, username, tg_name = 0, "", ""
     r = conn.execute("SELECT * FROM clients WHERE phone=?", (k,)).fetchone()
     if r:
         conn.execute("UPDATE clients SET"
                      " name = CASE WHEN COALESCE(name,'')='' THEN ? ELSE name END,"
-                     " username = CASE WHEN COALESCE(username,'')='' THEN ? ELSE username END,"
+                     # нік у Telegram люди міняють — тримаємо останній
+                     " username = CASE WHEN ?<>'' THEN ? ELSE username END,"
+                     " tg_name = CASE WHEN ?<>'' THEN ? ELSE tg_name END,"
                      " chat_id = CASE WHEN COALESCE(chat_id,0)=0 THEN ? ELSE chat_id END"
-                     " WHERE phone=?", (name, username, chat_id, k))
+                     " WHERE phone=?", (name, username, username, tg_name, tg_name, chat_id, k))
         return r[2] or name
-    conn.execute("INSERT INTO clients(phone, name, username, chat_id, source, first_seen)"
-                 " VALUES(?,?,?,?,?,?)",
-                 (k, name, username, chat_id, source,
+    conn.execute("INSERT INTO clients(phone, name, username, chat_id, source, tg_name, first_seen)"
+                 " VALUES(?,?,?,?,?,?,?)",
+                 (k, name, username, chat_id, source, tg_name,
                   when or time.strftime("%Y-%m-%dT%H:%M:%S")))
     return name
 
 
 def client_name(conn, phone):
-    conn.execute(CLIENTS_SQL)
+    clients_table(conn)
     r = conn.execute("SELECT name FROM clients WHERE phone=?", (pkey(phone),)).fetchone()
     return r[0] if r and r[0] else ""
 
@@ -100,7 +109,7 @@ def source_of(r):
 
 def sync_clients(conn):
     """Старі записи → картки клієнтів (лише тих, кого ще немає)."""
-    conn.execute(CLIENTS_SQL)
+    clients_table(conn)
     for r in conn.execute("SELECT * FROM bookings WHERE status!='cancelled' ORDER BY id").fetchall():
         client_touch(conn, r["name"], r["phone"], r["username"] if "username" in r.keys() else "",
                      r["chat_id"] or 0, source_of(r), r["created"] or r["slot"] or "")
@@ -546,3 +555,161 @@ def do_client(cfg, W, name, body, by):
     finally:
         conn.close()
     return 200, {"ok": True}
+
+
+# ─── вміст сторінки: чернетка й опублікована версія ─────────────────
+# Зберігаються в settings бази закладу (page_draft / page_pub), JSON.
+PAGE_TXT = {"name": 60, "sub": 40, "city": 40, "street": 80, "how": 300, "lead": 200,
+            "about": 300, "ctaT": 80, "galSub": 120}
+MEDIA_FN = re.compile(r"^[a-f0-9]{16}(-[sml]|-poster)?\.(webp|mp4)$")
+
+
+def _kv_get(conn, key):
+    conn.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)")
+    r = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    try:
+        return json.loads(r[0]) if r and r[0] else None
+    except ValueError:
+        return None
+
+
+def _kv_put(conn, key, val):
+    conn.execute("INSERT OR REPLACE INTO settings(key, value) VALUES(?,?)",
+                 (key, json.dumps(val, ensure_ascii=False)))
+
+
+def page_defaults(cfg):
+    """Перший запуск: те, що вже відомо з налаштувань бота."""
+    ct = cfg.get("contacts")
+    raw = ct.get("phone") if isinstance(ct, dict) else (ct if isinstance(ct, str) else "")
+    src = str(cfg.get("phone") or raw or "")
+    m = re.search(r"\+?3?8?0[\d\s\-()]{9,16}", src)          # перший номер у тексті контактів
+    ph = re.sub(r"\D", "", m.group(0)) if m else ""
+    return {"name": cfg.get("business", ""), "sub": "", "city": "", "street": "", "how": "",
+            "lead": "", "about": "", "ctaT": "", "phone": ph[-9:] if len(ph) >= 9 else "",
+            "ig": "", "tg": "", "galSub": "", "faq": [], "logo": None, "hero": None,
+            "detail": None, "gal": [], "pin": None, "tpl": 1, "heroPos": "center", "detailPos": "center"}
+
+
+def _media_ok(media_dir, m):
+    if not isinstance(m, dict):
+        return None
+    src = m.get("src") if isinstance(m.get("src"), dict) else {}
+    out = {}
+    for k in ("s", "m", "l"):
+        fn = src.get(k)
+        if fn and MEDIA_FN.match(fn) and os.path.isfile(os.path.join(media_dir, fn)):
+            out[k] = fn
+    if not out:
+        return None
+    return {"id": str(m.get("id", ""))[:16], "src": out}
+
+
+def page_clean(cfg, media_dir, d):
+    """Чернетка з кабінету → тільки дозволені поля, обрізані до меж."""
+    if not isinstance(d, dict):
+        raise ValueError("Неправильні дані сторінки.")
+    out = page_defaults(cfg)
+    for k, n in PAGE_TXT.items():
+        out[k] = re.sub(r"[\x00-\x08\x0b-\x1f]", "", str(d.get(k) or "")).strip()[:n]
+    ph = re.sub(r"\D", "", str(d.get("phone") or ""))
+    out["phone"] = ph[-9:] if len(ph) >= 9 else ""
+    ig = str(d.get("ig") or "").strip().replace("https://", "").replace("instagram.com/", "").lstrip("@").strip("/")
+    out["ig"] = ig if re.match(r"^[A-Za-z0-9._]{1,30}$", ig) else ""
+    tg = str(d.get("tg") or "").strip().replace("https://", "").replace("t.me/", "").lstrip("@").strip("/")
+    out["tg"] = tg if re.match(r"^[A-Za-z][A-Za-z0-9_]{4,31}$", tg) else ""
+    faq = []
+    for f in (d.get("faq") or [])[:20]:
+        if isinstance(f, dict):
+            q, a = str(f.get("q") or "").strip()[:150], str(f.get("a") or "").strip()[:600]
+            if q or a:
+                faq.append({"q": q, "a": a})
+    out["faq"] = faq
+    for k in ("logo", "hero", "detail"):
+        out[k] = _media_ok(media_dir, d.get(k))
+    if d.get("logo") == 1:
+        out["logo"] = 1                          # знак із дизайну сторінки
+    for k in ("hero", "detail"):
+        if d.get(k) == "none":
+            out[k] = "none"                      # фото прибрали свідомо — на сторінці однотонний фон
+    for k in ("heroPos", "detailPos"):
+        out[k] = d.get(k) if d.get(k) in ("top", "center", "bottom") else "center"
+    out["gal"] = [m for m in (_media_ok(media_dir, x) for x in (d.get("gal") or [])[:12]) if m]
+    pin = d.get("pin")
+    try:
+        out["pin"] = {"lat": round(float(pin["lat"]), 6), "lng": round(float(pin["lng"]), 6)} if pin else None
+        if out["pin"] and not (-90 <= out["pin"]["lat"] <= 90 and -180 <= out["pin"]["lng"] <= 180):
+            out["pin"] = None
+    except (TypeError, ValueError, KeyError):
+        out["pin"] = None
+    try:
+        tpl = int(d.get("tpl") or 1)
+    except (TypeError, ValueError):
+        tpl = 1
+    out["tpl"] = tpl if 1 <= tpl <= 8 else 1
+    return out
+
+
+def page_state(clients, name, cfg):
+    conn = rw(clients, name)
+    try:
+        pub = _kv_get(conn, "page_pub")
+        saved = _kv_get(conn, "page_draft")
+        draft = saved or pub or page_defaults(cfg)
+        # fresh: ще нічого не зберігали — кабінет стартує з текстів дизайну
+        return {"draft": draft, "pub": pub, "dirty": draft != pub, "fresh": saved is None and pub is None}
+    finally:
+        conn.close()
+
+
+def page_save(clients, name, cfg, d):
+    clean = page_clean(cfg, os.path.join(clients, name, "media"), d)
+    conn = rw(clients, name)
+    try:
+        _kv_put(conn, "page_draft", clean)
+        conn.commit()
+        pub = _kv_get(conn, "page_pub")
+    finally:
+        conn.close()
+    return {"draft": clean, "pub": pub, "dirty": clean != pub}
+
+
+def page_publish(clients, name, cfg, by):
+    conn = rw(clients, name)
+    try:
+        draft = _kv_get(conn, "page_draft")
+        if draft is None:
+            return {"draft": None, "pub": _kv_get(conn, "page_pub"), "dirty": False}
+        _kv_put(conn, "page_pub", draft)
+        _kv_put(conn, "page_pub_meta", {"by": by, "at": time.strftime("%Y-%m-%dT%H:%M:%S")})
+        conn.commit()
+        return {"draft": draft, "pub": draft, "dirty": False}
+    finally:
+        conn.close()
+
+
+def page_undo(clients, name, cfg):
+    conn = rw(clients, name)
+    try:
+        pub = _kv_get(conn, "page_pub")
+        conn.execute("DELETE FROM settings WHERE key='page_draft'")
+        conn.commit()
+        draft = pub or page_defaults(cfg)
+        return {"draft": draft, "pub": pub, "dirty": draft != pub}
+    finally:
+        conn.close()
+
+
+def page_public(clients, name):
+    """Для сайту: лише опубліковане. Нічого — сайт показує тексти дизайну."""
+    path = db_path(clients, name)
+    if not os.path.isfile(path):
+        return None
+    conn = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=10)
+    try:
+        r = conn.execute("SELECT value FROM settings WHERE key='page_pub'").fetchone()
+        return json.loads(r[0]) if r and r[0] else None
+    except (sqlite3.OperationalError, ValueError):
+        return None
+    finally:
+        conn.close()

@@ -724,9 +724,21 @@ div.tgbtn{cursor:pointer}
 .vp .wkl{font-weight:600;color:var(--ink,#E8E3D8);font-size:13px}
 @container (min-width:620px){.vp .wkr{font-size:13px;grid-template-columns:110px repeat(7,minmax(0,1fr))}}
 
+/* ===== вміст із кабінету ===== */
+.vp .lico{width:16px;height:16px;flex:none;display:inline-block;vertical-align:-3px;margin-right:9px}
+.vp .vfl.lk,.vp .crow a{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.vp .vfl.lk{display:flex;align-items:center;width:fit-content}
+.vp .crow a{display:inline-flex;align-items:center}
+.vp .mapframe{display:block;width:100%;height:100%;min-height:232px;border:0;filter:saturate(.85)}
+.vp .addr .albl{opacity:.62;font-weight:400}
+.vp .askbtn{display:inline-flex;align-items:center;gap:10px;margin-top:18px;text-decoration:none}
+.vp .askbtn .lico{margin-right:0}
+.vp .askph{margin-top:14px;font-size:15px}
+.vp .askph a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+
 
 /* на сайті поки без кабінету клієнта й листів */
-.cnfnext .nxt2,.mailrem,.vp .t-ask{display:none !important}
+.cnfnext .nxt2,.mailrem{display:none !important}
 
 html,body{margin:0;min-height:100%}
 #app>.frame{width:100%;min-height:100vh}
@@ -738,14 +750,14 @@ html,body{margin:0;min-height:100%}
 
     <div class="bar" style="{{hdrCss}}display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line2,#1C2621);background:var(--bg2,#111A16);flex:none">
       <div onClick="{{go.home}}" style="display:flex;align-items:center;gap:9px;cursor:pointer;flex:1;min-width:0">
-        <svg width="27" height="27" viewBox="0 0 30 30" role="img" aria-label="Логотип ЛЕЗО" style="flex:none">
+        <sc-if value="{{logoImgOn}}" hint-placeholder-val="{{false}}"><x-img src="{{logoImg}}" alt="" style="width:27px;height:27px;object-fit:contain;flex:none"></x-img></sc-if><sc-if value="{{hasLogo}}" hint-placeholder-val="{{true}}"><svg width="27" height="27" viewBox="0 0 30 30" role="img" aria-label="Логотип ЛЕЗО" style="flex:none">
           <path d="M9 8 L21 22 M21 8 L9 22" fill="none" stroke-width="2.2" stroke-linecap="round" style="stroke:var(--acc,#C8A24A)"></path>
           <circle cx="9.5" cy="22" r="2.7" fill="none" stroke-width="1.8" style="stroke:var(--acc,#C8A24A)"></circle>
           <circle cx="20.5" cy="22" r="2.7" fill="none" stroke-width="1.8" style="stroke:var(--acc,#C8A24A)"></circle>
-        </svg>
+        </svg></sc-if>
         <div style="min-width:0">
-          <div style="font-family:'Bitter',Georgia,serif;font-size:17px;font-weight:600;letter-spacing:0.13em">ЛЕЗО</div>
-          <div style="color:var(--dim,#9AAAA1);font-size:11px;margin-top:1px">барбершоп · Хмельницький</div>
+          <div style="font-family:'Bitter',Georgia,serif;font-size:17px;font-weight:600;letter-spacing:0.13em">{{bizName}}</div>
+          <div style="color:var(--dim,#9AAAA1);font-size:11px;margin-top:1px">{{kindCity}}</div>
         </div>
       </div>
       <sc-if value="{{authed}}" hint-placeholder-val="{{false}}">
@@ -820,11 +832,11 @@ html,body{margin:0;min-height:100%}
 
           <!-- ГЕРОЙ: зал на весь перший екран, кремова картка заходить у нього знизу -->
           <div class="bleed t-hero">
-            <img class="hero" src="img/site/hero.webp" alt="Зал барбершопу ЛЕЗО: дві станції, майстер за роботою" style="display:block;width:100%;object-fit:cover;object-position:48% 52%">
+            <x-img class="hero" src="{{heroSrc}}" srcset="{{heroSet}}" sizes="100vw" alt="Зал барбершопу ЛЕЗО: дві станції, майстер за роботою" style="{{heroImgCss}}">
           </div>
           <div class="herocard">
             <h1 class="dsp h1">{{bizH1}}</h1>
-            <p class="lead" style="margin-bottom:6px">{{priceLead}}</p>
+            <sc-if value="{{heroLeadOn}}" hint-placeholder-val="{{true}}"><p class="lead" style="margin-bottom:6px">{{heroLead}}</p></sc-if>
             <p class="lead muted" style="margin-bottom:24px">{{hoursLine}}</p>
             <div class="cta">
               <div onClick="{{go.svc}}" class="btnw">Записатися</div>
@@ -841,7 +853,7 @@ html,body{margin:0;min-height:100%}
             </div>
           </div>
 
-          <div class="muted lead" style="max-width:58ch;margin-top:24px">Два барбери, класика і фейди. Записатися можна за хвилину, без дзвінків.</div>
+          <sc-if value="{{aboutOn}}" hint-placeholder-val="{{true}}"><div class="muted lead" style="max-width:58ch;margin-top:24px">{{about}}</div></sc-if>
 
 
           <!-- ПОСЛУГИ З ФОТО: картки шаблону «Послуги з фото»; в інших шаблонах приховані -->
@@ -915,9 +927,9 @@ html,body{margin:0;min-height:100%}
                   </sc-for>
                 </x-tbody>
               </x-table>
-              <div style="font-size:13px;opacity:.68;margin-top:16px">Запис закривається за дві години до початку.</div>
+              <div style="font-size:13px;opacity:.68;margin-top:16px">{{leadRule}}</div>
             </div>
-            <img class="pcOnly" src="img/site/detail.webp" alt="Мідний гравірований тример на столі" style="width:300px;align-self:stretch;height:auto;object-fit:cover;object-position:54% 44%">
+            <x-img class="pcOnly" src="{{detailSrc}}" srcset="{{detailSet}}" sizes="(min-width: 900px) 40vw, 100vw" alt="Мідний гравірований тример на столі" style="{{detailImgCss}}">
           </div>
 
           <!-- МАЙСТРИ -->
@@ -951,7 +963,7 @@ html,body{margin:0;min-height:100%}
             <div class="muted" style="font-size:15px;margin-bottom:18px">{{galLead}}</div>
             <div class="galg">
               <sc-for list="{{galItems}}" as="g" hint-placeholder-count="4">
-                <img src="{{g.src}}" alt="{{g.alt}}" loading="lazy">
+                <x-img src="{{g.src}}" alt="{{g.alt}}" loading="lazy">
               </sc-for>
             </div>
           </div>
@@ -960,12 +972,12 @@ html,body{margin:0;min-height:100%}
           <div class="sec splitc t-cont">
             <div style="min-width:0">
               <h2 class="dsp h2" style="margin-bottom:10px">Контакти</h2>
-              <div class="dsp addr">{{bizAddr}}</div>
-              <p class="lead muted" style="margin-top:12px">{{bizHow}}</p>
+              <sc-if value="{{bizAddrOn}}" hint-placeholder-val="{{true}}"><div class="dsp addr"><span class="albl">Адреса:</span> {{bizAddr}}</div></sc-if>
+              <sc-if value="{{howOn}}" hint-placeholder-val="{{true}}"><p class="lead muted" style="margin-top:12px">{{bizHow}}</p></sc-if>
               <div class="panes">
                 <div class="pane">
                   <h3>Графік</h3>
-                  <sc-for list="{{hrs}}" as="h" hint-placeholder-count="3">
+                  <sc-for list="{{hrsDays}}" as="h" hint-placeholder-count="7">
                     <div class="prow" style="{{h.css}}">
                       <span>{{h.d}}<span class="tag" style="{{h.nowCss}}">{{h.now}}</span></span>
                       <span class="t">{{h.t}}</span>
@@ -974,20 +986,16 @@ html,body{margin:0;min-height:100%}
                 </div>
                 <div class="pane">
                   <h3>Звʼязок</h3>
-                  <div class="crow"><span>Телефон</span><a href="{{bizTel}}">{{bizPhoneTxt}}</a></div>
-                  <div class="crow"><span>Instagram</span><a href="https://instagram.com/lezo.barber">instagram.com/lezo.barber</a></div>
-                  <sc-if value="{{hasBot}}" hint-placeholder-val="{{true}}">
-                    <div class="crow"><span>Записатися в Telegram</span><a href="https://t.me/lids_for_business_bot" target="_blank" rel="noopener">t.me/lids_for_business_bot</a></div>
-                  </sc-if>
-                  <sc-if value="{{hasLink}}" hint-placeholder-val="{{true}}">
-                    <div class="crow"><span>Написати нам у Telegram</span><a href="https://t.me/lezo_barber" target="_blank" rel="noopener">t.me/lezo_barber</a></div>
-                  </sc-if>
+                  <sc-if value="{{telOn}}" hint-placeholder-val="{{true}}"><div class="crow"><span>Телефон</span><a href="{{bizTel}}"><svg class="lico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1 11.4 11.4 0 0 0 .57 3.6 1 1 0 0 1-.25 1z"/></svg>{{bizPhoneTxt}}</a></div></sc-if>
+                  <sc-if value="{{igOn}}" hint-placeholder-val="{{true}}"><div class="crow"><span>Instagram</span><a href="{{igHref}}" target="_blank" rel="noopener"><svg class="lico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 7.3A4.7 4.7 0 1 0 16.7 12 4.7 4.7 0 0 0 12 7.3zm0 7.8A3.1 3.1 0 1 1 15.1 12 3.1 3.1 0 0 1 12 15.1zm6-8a1.1 1.1 0 1 1-1.1-1.1A1.1 1.1 0 0 1 18 7.1zM21.9 8c-.1-1.6-.4-3-1.6-4.2S17.6 2.2 16 2.1C14.4 2 9.6 2 8 2.1 6.4 2.2 5 2.5 3.8 3.7S2.2 6.4 2.1 8C2 9.6 2 14.4 2.1 16c.1 1.6.4 3 1.6 4.2s2.6 1.5 4.2 1.6c1.6.1 6.4.1 8 0 1.6-.1 3-.4 4.2-1.6s1.5-2.6 1.6-4.2c.1-1.6.1-6.4 0-8zM19.8 18a3.3 3.3 0 0 1-1.8 1.8c-1.3.5-4.3.4-6 .4s-4.7.1-6-.4A3.3 3.3 0 0 1 4.2 18c-.5-1.3-.4-4.3-.4-6s-.1-4.7.4-6A3.3 3.3 0 0 1 6 4.2c1.3-.5 4.3-.4 6-.4s4.7-.1 6 .4A3.3 3.3 0 0 1 19.8 6c.5 1.3.4 4.3.4 6s.1 4.7-.4 6z"/></svg>{{igTxt}}</a></div></sc-if>
+                  <sc-if value="{{botOn}}" hint-placeholder-val="{{true}}"><div class="crow"><span>Записатися в Telegram</span><a href="{{botHref}}" target="_blank" rel="noopener"><svg class="lico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.4 3.6 2.9 10.7c-1.3.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.8.8s.6-.2.9-.5l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8l3.1-14.7c.3-1.3-.5-1.9-1.4-1.6zM9.6 15.1l-.4 3.9-1.5-4.9 10.6-6.7z"/></svg>{{botTxt}}</a></div></sc-if>
+                  <sc-if value="{{tgOn}}" hint-placeholder-val="{{true}}"><div class="crow"><span>Написати нам у Telegram</span><a href="{{tgHref}}" target="_blank" rel="noopener"><svg class="lico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.4 3.6 2.9 10.7c-1.3.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.8.8s.6-.2.9-.5l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8l3.1-14.7c.3-1.3-.5-1.9-1.4-1.6zM9.6 15.1l-.4 3.9-1.5-4.9 10.6-6.7z"/></svg>{{tgTxt}}</a></div></sc-if>
                 </div>
               </div>
             </div>
             <div class="mapwrap" style="min-width:0">
       <div class="mapbox" style="overflow:hidden;min-height:232px">
-      <svg viewBox="0 0 354 150" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Схема проїзду до закладу" style="display:block">
+      <sc-if value="{{mapOff}}" hint-placeholder-val="{{true}}"><svg viewBox="0 0 354 150" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Схема проїзду до закладу" style="display:block">
       <rect width="354" height="150" style="fill:var(--bg,#101A16)"></rect>
       <path d="M0 96 H354" stroke-width="18" style="stroke:var(--card2,#1E2A24)"></path>
       <path d="M126 0 V150" stroke-width="14" style="stroke:var(--card2,#1E2A24)"></path>
@@ -1004,9 +1012,9 @@ html,body{margin:0;min-height:100%}
       <circle cx="178" cy="66" r="5" style="fill:var(--bg,#101A16)"></circle>
       <path d="M178 79 l-6 10 h12 z" style="fill:var(--acc,#C8A24A)"></path>
       <text x="196" y="70" font-family="Fixel Text, system-ui" font-size="11" style="fill:var(--ink,#E8E3D8)">ЛЕЗО</text>
-      </svg>
+      </svg></sc-if><sc-if value="{{mapOn}}" hint-placeholder-val="{{false}}"><iframe class="mapframe" src="{{mapSrc}}" title="Карта: {{bizAddr}}" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe></sc-if>
       </div>
-              <a class="maplink" href="{{bizRoute}}">
+              <a class="maplink" href="{{bizRoute}}" target="_blank" rel="noopener">
                 <svg width="14" height="17" viewBox="0 0 14 17" fill="none" aria-hidden="true">
                   <path d="M7 1C4.24 1 2 3.24 2 6c0 3.75 5 10 5 10s5-6.25 5-10c0-2.76-2.24-5-5-5z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"></path>
                   <circle cx="7" cy="6" r="1.9" stroke="currentColor" stroke-width="1.4"></circle>
@@ -1017,7 +1025,7 @@ html,body{margin:0;min-height:100%}
           </div>
 
           <!-- ЗАПИТАННЯ -->
-          <div class="tabOnly askc sec t-ask">
+          <div class="askc sec t-ask">
             <h2 class="dsp h2" style="margin-bottom:10px">Поставити запитання</h2>
 
             <sc-if value="{{askSentHome}}" hint-placeholder-val="{{false}}">
@@ -1034,44 +1042,9 @@ html,body{margin:0;min-height:100%}
 
             <sc-if value="{{askFormHome}}" hint-placeholder-val="{{true}}">
             <div class="askg"><div class="askL">
-            <div class="muted lead" style="max-width:58ch">Запитання побачать майстри в своєму чаті й дадуть відповідь, зазвичай протягом години.</div>
-            <textarea class="askfld area" placeholder="Чи можна прийти з дитиною?" value="{{askQ}}" onChange="{{onAskQ}}"></textarea>
-            <input class="askfld" placeholder="Імʼя" value="{{askName}}" onChange="{{onAskName}}">
-            <div class="phonebox" style="margin-top:10px">
-              <span style="font-size:15px;color:var(--dim,#9AAAA1);flex:none">+380</span>
-              <input type="tel" inputmode="numeric" placeholder="97 111 22 33" value="{{askPhone}}" onChange="{{onAskPhone}}" style="flex:1;min-width:0;border:0;background:none;color:var(--ink,#E8E3D8);font-size:15px;font-family:inherit;outline:none">
-              <span style="{{askPhoneMark}}">{{askPhoneState}}</span>
-            </div>
-            <div class="cnfend">
-              <div onClick="{{askSubmit}}" style="{{askSubmitCss}}">Відправити питання</div>
-            </div>
-
-            <sc-if value="{{askGateHome}}" hint-placeholder-val="{{false}}">
-              <div class="cnfc acc" style="margin-top:4px">
-                <div class="cnfh">Увійдіть, щоб відправити</div>
-                <div class="cnfsub">Питання прив'язується до вашого акаунта, щоб відповідь прийшла саме вам. Вхід — лише пошта й код, як у кабінет.</div>
-                <label for="aqem2" style="display:block;font-size:13px;color:var(--dim,#9AAAA1);margin:14px 0 6px">Пошта</label>
-                <input id="aqem2" type="email" placeholder="ваша@пошта.com" value="{{askEmail}}" onChange="{{onAskEmail}}" onKeyDown="{{onAskEmailKey}}" style="{{cssField}}">
-                <div class="cnfend">
-                  <div onClick="{{askSendCode}}" style="{{askSendCss}}">Надіслати код</div>
-                </div>
-                <sc-if value="{{askCodeOpenHome}}" hint-placeholder-val="{{false}}">
-                  <div class="cnfc acc codecard" style="margin-top:12px">
-                    <div class="cnfh">Код на пошті</div>
-                    <div class="cnfsub">Надіслали чотири цифри на <b style="color:var(--ink,#E8E3D8)">{{askEmailShown}}</b>.</div>
-                    <div class="codeboxes">
-                      <sc-for list="{{askCodeBoxes}}" as="b" hint-placeholder-count="4">
-                        <input inputmode="numeric" maxlength="1" value="{{b.v}}" onChange="{{b.set}}" onKeyDown="{{b.key}}" style="{{b.css}}">
-                      </sc-for>
-                    </div>
-                    <div class="cnfend">
-                      <div onClick="{{askConfirm}}" style="{{askConfirmCss}}">Підтвердити й відправити</div>
-                    </div>
-                  </div>
-                </sc-if>
-              </div>
-            </sc-if>
-
+            <div class="muted lead" style="max-width:58ch">Напишіть нам у Telegram — бот одразу відкриється на питанні. Відповідь прийде туди ж, зазвичай протягом години.</div>
+            <a class="btnw askbtn" href="{{askHref}}" target="_blank" rel="noopener"><svg class="lico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.4 3.6 2.9 10.7c-1.3.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.8.8s.6-.2.9-.5l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8l3.1-14.7c.3-1.3-.5-1.9-1.4-1.6zM9.6 15.1l-.4 3.9-1.5-4.9 10.6-6.7z"/></svg>Написати питання в Telegram</a>
+            <sc-if value="{{telOn}}" hint-placeholder-val="{{true}}"><div class="askph muted">Без Telegram — телефонуйте: <a href="{{bizTel}}">{{bizPhoneTxt}}</a></div></sc-if>
             </div>
             <div class="qa askR">
               <div class="qa-h">ЧАСТО ПИТАЮТЬ</div>
@@ -1091,7 +1064,7 @@ html,body{margin:0;min-height:100%}
           <!-- ЗАКРИТТЯ -->
           <div class="close t-close">
             <div>
-              <h2 class="dsp h2" style="margin-bottom:10px">Крісло вільне —<br>беріть годину</h2>
+              <sc-if value="{{ctaOn}}" hint-placeholder-val="{{true}}"><h2 class="dsp h2" style="margin-bottom:10px">{{ctaT}}</h2></sc-if>
               <div class="muted" style="font-size:15px">{{hoursLine}}</div>
             </div>
             <div onClick="{{go.svc}}" class="btnw" style="flex:none">Записатися</div>
@@ -1101,14 +1074,14 @@ html,body{margin:0;min-height:100%}
             <div class="vfin">
               <div>
                 <div class="vfmark">
-                  <svg width="24" height="24" viewBox="0 0 30 30" aria-hidden="true">
+                  <sc-if value="{{logoImgOn}}" hint-placeholder-val="{{false}}"><x-img src="{{logoImg}}" alt="" style="width:24px;height:24px;object-fit:contain;flex:none"></x-img></sc-if><sc-if value="{{hasLogo}}" hint-placeholder-val="{{true}}"><svg width="24" height="24" viewBox="0 0 30 30" aria-hidden="true">
                     <path d="M9 8 L21 22 M21 8 L9 22" fill="none" stroke-width="2.2" stroke-linecap="round" stroke="currentColor"></path>
                     <circle cx="9.5" cy="22" r="2.7" fill="none" stroke-width="1.8" stroke="currentColor"></circle>
                     <circle cx="20.5" cy="22" r="2.7" fill="none" stroke-width="1.8" stroke="currentColor"></circle>
-                  </svg>
-                  <span class="vfname">ЛЕЗО</span>
+                  </svg></sc-if>
+                  <span class="vfname">{{bizName}}</span>
                 </div>
-                <div style="font-size:15px;opacity:.78;margin-top:12px;line-height:1.6;max-width:34ch">{{bizAddr}}<br>{{bizHow}}</div>
+                <div style="font-size:15px;opacity:.78;margin-top:12px;line-height:1.6;max-width:34ch">{{bizAddr}}<sc-if value="{{howOn}}" hint-placeholder-val="{{true}}"><br>{{bizHow}}</sc-if></div>
               </div>
               <div>
                 <h4>Запис</h4>
@@ -1119,19 +1092,15 @@ html,body{margin:0;min-height:100%}
               </div>
               <div>
                 <h4>Звʼязок</h4>
-                <a class="vfl" href="{{bizTel}}">{{bizPhoneTxt}}</a>
-                <a class="vfl" href="https://instagram.com/lezo.barber">instagram.com/lezo.barber</a>
-                <sc-if value="{{hasBot}}" hint-placeholder-val="{{true}}">
-                  <a class="vfl" href="https://t.me/lids_for_business_bot" target="_blank" rel="noopener">Бот для запису в Telegram</a>
-                </sc-if>
-                <sc-if value="{{hasLink}}" hint-placeholder-val="{{true}}">
-                  <a class="vfl" href="https://t.me/lezo_barber" target="_blank" rel="noopener">Telegram: t.me/lezo_barber</a>
-                </sc-if>
-                <span class="vfl" onClick="{{go.ask}}">Поставити запитання</span>
+                <sc-if value="{{telOn}}" hint-placeholder-val="{{true}}"><a class="vfl lk" href="{{bizTel}}"><svg class="lico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1 11.4 11.4 0 0 0 .57 3.6 1 1 0 0 1-.25 1z"/></svg>{{bizPhoneTxt}}</a></sc-if>
+                <sc-if value="{{igOn}}" hint-placeholder-val="{{true}}"><a class="vfl lk" href="{{igHref}}" target="_blank" rel="noopener"><svg class="lico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 7.3A4.7 4.7 0 1 0 16.7 12 4.7 4.7 0 0 0 12 7.3zm0 7.8A3.1 3.1 0 1 1 15.1 12 3.1 3.1 0 0 1 12 15.1zm6-8a1.1 1.1 0 1 1-1.1-1.1A1.1 1.1 0 0 1 18 7.1zM21.9 8c-.1-1.6-.4-3-1.6-4.2S17.6 2.2 16 2.1C14.4 2 9.6 2 8 2.1 6.4 2.2 5 2.5 3.8 3.7S2.2 6.4 2.1 8C2 9.6 2 14.4 2.1 16c.1 1.6.4 3 1.6 4.2s2.6 1.5 4.2 1.6c1.6.1 6.4.1 8 0 1.6-.1 3-.4 4.2-1.6s1.5-2.6 1.6-4.2c.1-1.6.1-6.4 0-8zM19.8 18a3.3 3.3 0 0 1-1.8 1.8c-1.3.5-4.3.4-6 .4s-4.7.1-6-.4A3.3 3.3 0 0 1 4.2 18c-.5-1.3-.4-4.3-.4-6s-.1-4.7.4-6A3.3 3.3 0 0 1 6 4.2c1.3-.5 4.3-.4 6-.4s4.7-.1 6 .4A3.3 3.3 0 0 1 19.8 6c.5 1.3.4 4.3.4 6s.1 4.7-.4 6z"/></svg>{{igTxt}}</a></sc-if>
+                <sc-if value="{{botOn}}" hint-placeholder-val="{{true}}"><a class="vfl lk" href="{{botHref}}" target="_blank" rel="noopener"><svg class="lico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.4 3.6 2.9 10.7c-1.3.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.8.8s.6-.2.9-.5l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8l3.1-14.7c.3-1.3-.5-1.9-1.4-1.6zM9.6 15.1l-.4 3.9-1.5-4.9 10.6-6.7z"/></svg>Бот для запису в Telegram</a></sc-if>
+                <sc-if value="{{tgOn}}" hint-placeholder-val="{{true}}"><a class="vfl lk" href="{{tgHref}}" target="_blank" rel="noopener"><svg class="lico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.4 3.6 2.9 10.7c-1.3.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.8.8s.6-.2.9-.5l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8l3.1-14.7c.3-1.3-.5-1.9-1.4-1.6zM9.6 15.1l-.4 3.9-1.5-4.9 10.6-6.7z"/></svg>Telegram:&nbsp;{{tgTxt}}</a></sc-if>
+                <a class="vfl lk" href="{{askHref}}" target="_blank" rel="noopener"><svg class="lico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.4 3.6 2.9 10.7c-1.3.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.8.8s.6-.2.9-.5l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8l3.1-14.7c.3-1.3-.5-1.9-1.4-1.6zM9.6 15.1l-.4 3.9-1.5-4.9 10.6-6.7z"/></svg>Поставити запитання</a>
               </div>
             </div>
             <div class="vfbar">
-              <span>© 2026 ЛЕЗО, барбершоп</span>
+              <span>{{copy}}</span>
               <span>{{footTag}}</span>
             </div>
           </footer>
@@ -1356,11 +1325,11 @@ html,body{margin:0;min-height:100%}
                 </sc-for>
                 <div class="walletb" onClick="{{apayGo}}" style="{{apayCss}}">
                   <span>Оплатити з</span>
-                  <img src="img/site/applepay.png" alt="Apple Pay">
+                  <x-img src="img/site/applepay.png" alt="Apple Pay">
                 </div>
                 <div class="walletb" onClick="{{gpayGo}}" style="{{gpayCss}}">
                   <span>Оплатити з</span>
-                  <img src="img/site/gpay.png" alt="Google Pay">
+                  <x-img src="img/site/gpay.png" alt="Google Pay">
                 </div>
               </div>
               <div class="cnfnote">{{payOnNote}}</div>
@@ -1405,10 +1374,10 @@ html,body{margin:0;min-height:100%}
             <div class="tgdone">
                   <sc-if value="{{tgOff}}" hint-placeholder-val="{{true}}">
                   <sc-if value="{{tgIdleMob}}" hint-placeholder-val="{{true}}">
-                    <a class="tgbtn" href="{{tgLink}}" target="_blank" rel="noopener" onClick="{{tgStart}}"><img src="img/site/tg.png" alt="">Нагадати в Telegram</a>
+                    <a class="tgbtn" href="{{tgLink}}" target="_blank" rel="noopener" onClick="{{tgStart}}"><x-img src="img/site/tg.png" alt="">Нагадати в Telegram</a>
                   </sc-if>
                   <sc-if value="{{tgIdlePc}}" hint-placeholder-val="{{false}}">
-                    <div class="tgbtn" onClick="{{tgStart}}"><img src="img/site/tg.png" alt="">Нагадати в Telegram</div>
+                    <div class="tgbtn" onClick="{{tgStart}}"><x-img src="img/site/tg.png" alt="">Нагадати в Telegram</div>
                   </sc-if>
                   <sc-if value="{{tgWaitMob}}" hint-placeholder-val="{{false}}">
                     <div class="tgwait">
@@ -1721,10 +1690,10 @@ html,body{margin:0;min-height:100%}
                   <div class="cnfsub" style="margin-top:0;max-width:62ch">Нагадування приходять у Telegram від бота ЛЕЗО. Бот пише тільки про ваші записи.</div>
                   <div class="numrow">
                   <sc-if value="{{tgIdleMob}}" hint-placeholder-val="{{true}}">
-                    <a class="tgbtn" href="{{tgLink}}" target="_blank" rel="noopener" onClick="{{tgStart}}"><img src="img/site/tg.png" alt="">Увімкнути нагадування</a>
+                    <a class="tgbtn" href="{{tgLink}}" target="_blank" rel="noopener" onClick="{{tgStart}}"><x-img src="img/site/tg.png" alt="">Увімкнути нагадування</a>
                   </sc-if>
                   <sc-if value="{{tgIdlePc}}" hint-placeholder-val="{{false}}">
-                    <div class="tgbtn" onClick="{{tgStart}}"><img src="img/site/tg.png" alt="">Увімкнути нагадування</div>
+                    <div class="tgbtn" onClick="{{tgStart}}"><x-img src="img/site/tg.png" alt="">Увімкнути нагадування</div>
                   </sc-if>
                   </div>
                   <sc-if value="{{tgWaitMob}}" hint-placeholder-val="{{false}}">
@@ -2131,6 +2100,49 @@ var BIZSET = {
              price: { strizhka: 500, complex: 850, boroda: 400, golinnya: 550, dytyacha: 400 } }
   }
 };
+
+// ═══ ВМІСТ СТОРІНКИ — те, що власник і адмін змінюють у кабінеті («Сторінка закладу → Вміст»).
+// Порожнє поле — рядок або блок на сторінці зникає повністю.
+var PAGE = {"logo": 1, "sub": "барбершоп", "city": "Хмельницький", "street": "вул. Проскурівська 24", "lead": "Стрижка від 500 ₴, з бородою від 850 ₴.", "about": "Два барбери, класика і фейди. Записатися можна за хвилину, без дзвінків.", "ctaT": "Крісло вільне — беріть годину", "ig": "lezo.barber", "tg": "lezo_barber", "bot": "lids_for_business_bot", "mapLive": false};
+function PAGEV(v, me) {
+  var name = BIZSET.name, sub = PAGE.sub || BIZSET.kind;
+  v.hasLogo = !!PAGE.logo;
+  v.bizName = name;
+  v.kindCity = [sub, PAGE.city].filter(Boolean).join(" · ");
+  v.bizH1 = sub.charAt(0).toUpperCase() + sub.slice(1) + " " + name;
+  v.heroLead = PAGE.lead || ""; v.heroLeadOn = !!PAGE.lead;
+  v.about = PAGE.about || ""; v.aboutOn = !!PAGE.about;
+  var addr = [PAGE.city, PAGE.street].filter(Boolean).join(", ");
+  v.bizAddr = addr; v.bizAddrOn = !!addr;
+  v.bizHow = BIZSET.how || ""; v.howOn = !!BIZSET.how;
+  v.bizRoute = "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(addr);
+  v.mapSrc = "https://maps.google.com/maps?q=" + encodeURIComponent(addr) + "&z=16&output=embed";
+  v.mapOn = !!PAGE.mapLive; v.mapOff = !PAGE.mapLive;
+  // графік по днях: кожен день окремо, вихідний так і підписаний
+  var dw = (new Date(TODAY.y, TODAY.m - 1, TODAY.d).getDay() + 6) % 7;
+  var HH = function (h) { return ("0" + h).slice(-2) + ":00"; };
+  v.hrsDays = BIZSET.hours.map(function (h, i) {
+    var now = i === dw;
+    return { d: DAYFULL[i], t: h[0] ? HH(h[1]) + " – " + HH(h[2]) : "вихідний", now: now ? "сьогодні" : "",
+             nowCss: now ? "" : "display:none",
+             css: (now ? "background:var(--accbg,#16231C);box-shadow:inset 3px 0 0 var(--acc,#C8A24A);padding-left:12px;padding-right:10px;margin:0 -10px 0 -12px;" : "")
+                  + (h[0] ? "" : "color:var(--dim,#9AAAA1);") };
+  });
+  // звʼязок: порожнє поле — рядка немає
+  v.telOn = !!BIZSET.phone; v.bizTel = "tel:" + BIZSET.phone; v.bizPhoneTxt = BIZSET.phoneTxt;
+  v.igOn = !!PAGE.ig; v.igHref = "https://instagram.com/" + PAGE.ig; v.igTxt = "@" + PAGE.ig;
+  v.tgOn = !!PAGE.tg; v.tgHref = "https://t.me/" + PAGE.tg; v.tgTxt = "@" + PAGE.tg;
+  v.botOn = !!PAGE.bot; v.botHref = "https://t.me/" + PAGE.bot; v.botTxt = "@" + PAGE.bot;
+  // «Поставити запитання» — бот одразу в режимі питання
+  v.askHref = PAGE.bot ? "https://t.me/" + PAGE.bot + "?start=ask" : (BIZSET.phone ? "tel:" + BIZSET.phone : "#");
+  if (v.go) v.go.ask = function () { try { window.open(v.askHref, "_blank", "noopener"); } catch (e) {} };
+  v.ctaT = PAGE.ctaT || ""; v.ctaOn = !!PAGE.ctaT;
+  v.copy = "© " + new Date().getFullYear() + " " + name + ", " + sub;
+  var lead = BIZSET.rules.leadMin;
+  v.leadRule = lead ? "Запис закривається за " + (lead % 60 ? lead + " хв" : (lead / 60 === 1 ? "годину" : lead / 60 + " " + (lead / 60 < 5 ? "години" : "годин")))
+    + " до початку." : "";
+  v.mLead = "Ціна залежить від майстра — у прайсі показано від і до.";
+}
 __A.biz(BIZSET);
 var DAYABBR = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"];
 var DAYFULL = ["Понеділок", "Вівторок", "Середа", "Четвер", "Пʼятниця", "Субота", "Неділя"];
@@ -2554,6 +2566,7 @@ class Component extends DCLogic {
   renderVals() {
     SYM = this.state.cur || (this.state.pay && this.state.pay.cur) || "₴";
     var out = this.renderValsRaw();
+    PAGEV(out, this);
     // шаблон головної: те, що заклад зберіг у кабінеті
     var _tp = (this.state.pub && this.state.pub.tpl) || TPL_DEF;
     out.tplCls = "tp" + (_tp >= 1 && _tp <= 8 ? _tp : 1);
@@ -4132,12 +4145,14 @@ class Component extends DCLogic {
   }
 }
 </script>
-<script>/* Справжні дані закладу на сторінці з дизайну.
+<script>window.__IMGCSS = {"hero": "display:block;width:100%;object-fit:cover;object-position:48% 52%", "detail": "width:300px;align-self:stretch;height:auto;object-fit:cover;object-position:54% 44%"};
+/* Справжні дані закладу на сторінці з дизайну.
    Вигляд, тексти й фото — з дизайну. Послуги, ціни, майстри, графік і вільні години — з бази бота,
    запис іде в ту саму базу (бот повідомить групу). */
 (function () {
   "use strict";
   var BASE = location.pathname.replace(/\/?$/, "/");
+  var NAME = BASE.split("/")[1];
   var DW0 = { 0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7 };          // бот: 0 = Пн; сторінка: 1 = Пн
   var INFO = null, FREE = {}, LOADING = {}, COMP = null, BOOKED = null;
   function api(p, body) {
@@ -4161,6 +4176,7 @@ class Component extends DCLogic {
     // BIZSET: графік, послуги й ціни — з бота; адреса й тексти — з дизайну
     biz: function (B) {
       var I = INFO, open = I.workdays || [];
+      pageBiz(B);
       B.hours = [0, 1, 2, 3, 4, 5, 6].map(function (i) { return [open.indexOf(i) >= 0 ? 1 : 0, hm(I.from), hm(I.to)]; });
       B.rules.leadMin = 0; B.rules.gap = 0;
       B.rules.step = I.step || B.rules.step;
@@ -4191,6 +4207,7 @@ class Component extends DCLogic {
     },
     // вільні години — з бота, на обраний день
     after: function () {
+      pageAfter();
       STEP = BIZSET.rules.step; GAP = 0;
       for (var k in BIZSET.masters) SHIFT[k] = [BIZSET.masters[k].from * 60, BIZSET.masters[k].to * 60];
       hoursFor = function (mid, dur) {
@@ -4218,6 +4235,48 @@ class Component extends DCLogic {
       if (typeof SCREENS !== "undefined" && SCREENS.done) SCREENS.done.s = "ваш запис";
     }
   };
+  // ─── вміст сторінки, опублікований у кабінеті (поки нічого не опубліковано — тексти дизайну) ───
+  var PG = null;
+  function MURL(fn) { return "/" + NAME + "/site/m/" + fn; }
+  function mset(m) { if (!m || !m.src) return ""; var s = m.src, o = []; if (s.s) o.push(MURL(s.s) + " 400w"); if (s.m && s.m !== s.s) o.push(MURL(s.m) + " 1200w"); if (s.l && s.l !== s.m) o.push(MURL(s.l) + " 2400w"); return o.join(", "); }
+  function msrc(m, k) { return m && m.src ? MURL(m.src[k] || m.src.m || m.src.l || m.src.s) : ""; }
+  function pageBiz(B) {
+    var P = PG, G = window.PAGE || {};
+    G.bot = INFO.bot || ""; G.mapLive = true;                 // на сайті — справжня карта Google
+    if (!P) return;
+    if (P.name) B.name = P.name;
+    if (P.phone) { B.phone = "+380" + P.phone; B.phoneTxt = "+380 " + P.phone.slice(0, 2) + " " + P.phone.slice(2, 5) + " " + P.phone.slice(5, 7) + " " + P.phone.slice(7); }
+    else { B.phone = ""; B.phoneTxt = ""; }
+    B.how = P.how || "";
+    ["sub", "city", "street", "about", "ctaT", "ig", "tg"].forEach(function (k) { G[k] = P[k] || ""; });
+    G.lead = P.lead || null;                                    // порожньо — ціни з прайсу
+    G.logo = P.logo === 1 ? 1 : (P.logo && P.logo.src ? P.logo : 0);
+    B.addr = [P.city, P.street].filter(Boolean).join(", ") || B.addr;
+  }
+  function pageAfter() {
+    var P = PG; if (!P) return;
+    window.FAQ = (P.faq || []).map(function (f) { return { q: f.q, a: f.a }; });
+    window.GAL = (P.gal || []).map(function (m) { return msrc(m, "m"); });
+    window.TPL_DEF = P.tpl || 1;
+  }
+  function pageVals(v) {
+    var P = PG, G = window.PAGE || {};
+    var ph = function (key, def) {
+      var m = P ? P[key] : null;
+      if (m === "none") return { on: false, src: "", set: "" };
+      if (m && m.src) return { on: true, src: msrc(m, "m"), set: mset(m) };
+      return { on: true, src: def, set: "" };
+    };
+    var h = ph("hero", "img/site/hero.webp"), d = ph("detail", "img/site/detail.webp");
+    var IC = window.__IMGCSS || {}, pos = function (k, base) { var p = P && P[k + "Pos"]; return p ? base.replace(/object-position:[^;]*/, "") + ";object-position:center " + p : base; };
+    v.heroSrc = h.src; v.heroSet = h.set; v.heroImgCss = h.on ? pos("hero", IC.hero || "") : (IC.hero || "") + ";visibility:hidden";
+    v.detailSrc = d.src; v.detailSet = d.set; v.detailImgCss = d.on ? pos("detail", IC.detail || "") : "display:none";
+    v.logoImgOn = !!(G.logo && G.logo.src); v.logoImg = v.logoImgOn ? msrc(G.logo, "s") : "";
+    v.hasLogo = G.logo === 1;
+    var lead = INFO.lead_min || 0;
+    v.leadRule = lead ? "Запис закривається за " + (lead % 60 ? lead + " хв" : (lead / 60 === 1 ? "годину" : lead / 60 + " " + (lead / 60 < 5 ? "години" : "годин"))) + " до початку." : "";
+    if (P) v.galLead = P.galSub || "";
+  }
   function TODAY_ISO() { return iso(new Date()); }
   function nextIso(k) { var d = new Date(); d.setDate(d.getDate() + k); return iso(d); }
 
@@ -4231,7 +4290,7 @@ class Component extends DCLogic {
       v.guest = false; v.authed = false;                 // кабінету клієнта поки немає
       v.recBox = "display:none";
       // питання — у боті (там є «Задати питання», відповідь приходить від майстрів)
-      if (v.go && INFO.bot) v.go.ask = function () { window.open("https://t.me/" + INFO.bot, "_blank", "noopener"); };                         // квитанції — лише коли є передоплата (поки в боті)
+      pageVals(v);                         // квитанції — лише коли є передоплата (поки в боті)
       v.recNo = BOOKED ? BOOKED.id : "";
       if (BOOKED && BOOKED.link) { v.tgLink = BOOKED.link; v.tgApp = BOOKED.link; }
       if (S.__err) v.phoneHint = S.__err;
@@ -4282,7 +4341,8 @@ class Component extends DCLogic {
   api("info").then(function (j) {
     if (j._code !== 200) { document.getElementById("app").innerHTML = "<p style='padding:40px;font-family:sans-serif'>Сторінку не знайдено.</p>"; return; }
     INFO = j;
-    return Promise.all([loadDay(TODAY_ISO()), loadDay(nextIso(1)), loadDay(nextIso(2))]).then(start);
+    return Promise.all([loadDay(TODAY_ISO()), loadDay(nextIso(1)), loadDay(nextIso(2)),
+                        api("page").then(function (p) { if (p._code === 200) PG = p.page || null; })]).then(start);
   }).catch(function () {
     document.getElementById("app").innerHTML = "<p style='padding:40px;font-family:sans-serif'>Немає звʼязку із сервером. Оновіть сторінку.</p>";
   });

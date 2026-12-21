@@ -827,7 +827,7 @@ def kab_mod():
         return None
 
 
-def save_booking(d, chat_id, username):
+def save_booking(d, chat_id, username, tg_name=""):
     kab = kab_mod()
     with db() as conn:
         # картка клієнта: нового створюємо, відомому лишаємо імʼя з бази
@@ -835,7 +835,8 @@ def save_booking(d, chat_id, username):
             mine = d.get("for") != "other"
             base = kab.client_touch(conn, d.get("name"), d.get("phone"),
                                     username if mine else "", chat_id if mine else 0,
-                                    "bot", now().isoformat(timespec="seconds"))
+                                    "bot", now().isoformat(timespec="seconds"),
+                                    tg_name if mine else "")
             if base:
                 d["name"] = base
         cur = conn.execute(
@@ -2365,8 +2366,8 @@ def booking_of(bid):
         return conn.execute("SELECT * FROM bookings WHERE id=?", (bid,)).fetchone()
 
 
-def confirm(chat_id, d, username):
-    bid = save_booking(d, chat_id, username)
+def confirm(chat_id, d, username, tg_name=""):
+    bid = save_booking(d, chat_id, username, tg_name)
     lines = ["<b>Записали.</b>", "",
              "Послуга: %s" % d.get("service_name")]
     if d.get("master_name"):
@@ -2673,7 +2674,9 @@ def handle_callback(cq):
             return
         apply_repeat_discount(d, True)
         show(chat_id, message_id, "Дані підтверджено.")
-        confirm(chat_id, d, (cq.get("from") or {}).get("username", ""))
+        fr = cq.get("from") or {}
+        confirm(chat_id, d, fr.get("username", ""),
+                " ".join(x for x in (fr.get("first_name"), fr.get("last_name")) if x))
 
     elif data == "data:edit":
         if not d.get("slot"):
@@ -3087,6 +3090,12 @@ def handle_message(msg):
                                                    msg.get("from")):
             return
         if open_slot_from_link(chat_id, payload):
+            return
+        if payload == "ask":                    # «Поставити запитання» на сайті — одразу режим питання
+            reset_menu_button(chat_id)
+            set_state(chat_id, "question", {})
+            send(chat_id, "Напишіть запитання одним повідомленням — передамо адміністратору, відповідь прийде сюди.",
+                 keyboard=inline([[btn("← Передумав", "act:menu")]]))
             return
 
     if text in ("/start", "/menu"):

@@ -29,6 +29,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import slots                     # ті самі правила розкладу, що й у боті
 import kab                       # кабінет працівників на сайті
+try:
+    import media                 # фото й відео сторінки закладу
+except ImportError:              # старий сервер без media.py — решта працює
+    media = None
 
 try:
     from zoneinfo import ZoneInfo
@@ -396,6 +400,7 @@ def site_info(cfg, name, n, horizon):
         "greeting": site_text(cfg.get("greeting")),
         "contacts": site_text(cfg.get("contacts")),
         "time_note": cfg.get("time_note", ""),
+        "lead_min": int(cfg.get("min_lead_minutes") or 0),
         "workdays": cfg.get("workdays", [0, 1, 2, 3, 4]),
         "from": cfg.get("work_start", "09:00"), "to": cfg.get("work_end", "19:00"),
         "cover": "img/cover.jpg" if site_photo_ok(d, "cover.jpg") else "",
@@ -427,7 +432,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", getattr(self, "_cache", "") or "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         for hk, hv in getattr(self, "_hdrs", []):
             self.send_header(hk, hv)
@@ -460,6 +465,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.site_page(name)
             if bits[2] == "img":
                 return self.site_img(name, cfg, "/".join(bits[3:]))
+            if bits[2] == "m" and len(bits) == 4:
+                return self.site_media(name, bits[3])
+            if bits[2] == "page" and len(bits) == 3:
+                if not site_enabled(name):
+                    return self.reply(404, {"error": "not found"})
+                self.site_cors(name)
+                return self.reply(200, {"page": kab.page_public(CLIENTS, name)})
             return self.site_get(name, cfg, bits[2],
                                  urllib.parse.parse_qs(parts.query))
         if bits[1] == "kabinet":
@@ -768,6 +780,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(400, {"error": "bad range"})
             return self.reply(200, {"rows": kab.rows(CLIENTS, name, a, b),
                                     "clients": kab.clients_list(CLIENTS, name)})
+        if what == "page":
+            return self.reply(200, kab.page_state(CLIENTS, name, cfg))
+        if what == "media":
+            j = media.job((q.get("id") or [""])[0]) if media else None
+            return self.reply(200 if j else 404, j or {"error": "not found"})
         if what == "free":
             g = lambda k: (q.get(k) or [""])[0]
             try:
@@ -783,13 +800,17 @@ class Handler(BaseHTTPRequestHandler):
         cfg = client_cfg(name)
         if not cfg or len(rest) != 2 or rest[0] != "api":
             return self.reply(404, {"error": "not found"})
-        # від чужих сайтів: cookie SameSite=Lax і обовʼязковий JSON
-        if "application/json" not in (self.headers.get("Content-Type") or ""):
-            return self.reply(415, {"error": "json only"})
         origin = self.headers.get("Origin") or ""
         host = self.headers.get("Host") or ""
         if origin and urllib.parse.urlsplit(origin).netloc != host:
             return self.reply(403, {"error": "bad origin"})
+        if rest[1] == "media":
+            if media is None:
+                return self.reply(503, {"error": "На сервері ще немає обробки фото."})
+            return self.kab_upload(name, cfg)
+        # від чужих сайтів: cookie SameSite=Lax і обовʼязковий JSON
+        if "application/json" not in (self.headers.get("Content-Type") or ""):
+            return self.reply(415, {"error": "json only"})
         uid, sid = self.kab_uid(name)
         if rest[1] == "logout":
             kab.drop_sess(CLIENTS, name, sid)
@@ -812,12 +833,78 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "bad json"})
         by = str(body.get("by") or "").strip()[:40] or "працівник"
         W = sys.modules[__name__]
+        if rest[1] == "page":
+            try:
+                return self.reply(200, kab.page_save(CLIENTS, name, cfg, body.get("draft")))
+            except ValueError as e:
+                return self.reply(400, {"error": str(e)})
+        if rest[1] == "publish":
+            return self.reply(200, kab.page_publish(CLIENTS, name, cfg, by))
+        if rest[1] == "undo":
+            return self.reply(200, kab.page_undo(CLIENTS, name, cfg))
         fn = {"add": kab.do_add, "cancel": kab.do_cancel, "move": kab.do_move,
               "note": kab.do_note, "client": kab.do_client}.get(rest[1])
         if not fn:
             return self.reply(404, {"error": "not found"})
         code, out = fn(cfg, W, name, body, by)
         return self.reply(code, out)
+
+    def kab_upload(self, name, cfg):
+        uid, _ = self.kab_uid(name)
+        if not uid:
+            return self.reply(401, {"error": "Увійдіть: напишіть боту /kabinet"})
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        kind = (urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("kind") or [""])[0]
+        if kind not in media.KINDS:
+            return self.reply(400, {"error": "bad kind"})
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            size = 0
+        video = ctype.startswith("video/")
+        if not (video or ctype.startswith("image/")):
+            return self.reply(415, {"error": "Підходять фото (JPG, PNG, WEBP) або відео (MP4, MOV)."})
+        if video and kind != "work":
+            return self.reply(400, {"error": "Відео можна додати лише в роботи майстра."})
+        path = None
+        try:
+            path = media.receive(self.rfile, size, media.VIDEO_MAX if video else media.PHOTO_MAX)
+            out = media.start_video(CLIENTS, name, path) if video else media.save_photo(CLIENTS, name, path, kind)
+            return self.reply(200, out)
+        except ValueError as e:
+            return self.reply(400, {"error": str(e)})
+        finally:
+            if path and os.path.exists(path):
+                os.remove(path)
+
+    def site_media(self, name, fn):
+        """Фото й відео сторінки: імʼя унікальне, тож кешуємо надовго; відео — частинами (Range)."""
+        if not kab.MEDIA_FN.match(fn or ""):
+            return self.reply(404, {"error": "not found"})
+        path = os.path.join(CLIENTS, name, "media", fn)
+        if not os.path.isfile(path):
+            return self.reply(404, {"error": "not found"})
+        ct = "video/mp4" if fn.endswith(".mp4") else "image/webp"
+        total = os.path.getsize(path)
+        self._cache = "public, max-age=31536000, immutable"
+        rng = re.match(r"^bytes=(\d*)-(\d*)$", self.headers.get("Range") or "")
+        if fn.endswith(".mp4") and rng and (rng.group(1) or rng.group(2)):
+            a = int(rng.group(1)) if rng.group(1) else max(0, total - int(rng.group(2)))
+            b = int(rng.group(2)) if rng.group(1) and rng.group(2) else total - 1
+            b = min(b, total - 1, a + 4 * 1024 * 1024 - 1)
+            if a > b:
+                self._hdrs = [("Content-Range", "bytes */%d" % total)]
+                return self.reply(416, b"", ct)
+            with open(path, "rb") as f:
+                f.seek(a)
+                data = f.read(b - a + 1)
+            self._hdrs = [("Content-Range", "bytes %d-%d/%d" % (a, b, total)), ("Accept-Ranges", "bytes")]
+            return self.reply(206, data, ct)
+        with open(path, "rb") as f:
+            data = f.read()
+        if fn.endswith(".mp4"):
+            self._hdrs = [("Accept-Ranges", "bytes")]
+        return self.reply(200, data, ct)
 
     def site_img_any(self, name, rel):
         d = os.path.join(CLIENTS, name)

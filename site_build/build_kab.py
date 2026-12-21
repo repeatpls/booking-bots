@@ -67,6 +67,19 @@ script = sub1(script, "    var kMake = function (then) {",
 # «Оплати»: лише те, що справді оплачено або чекає передоплати (майбутній візит — ще не оплата)
 script = sub1(script, "pays: mine.filter(function (x) { return x.b !== 2; })",
               "pays: mine.filter(function (x) { return x.b !== 2 && (x.d < TODAY || x.st === \"оплачено\" || x.b === 1); })")
+# фото сторінки — на сервер (три розміри WEBP), а не в браузер
+script = sub1(script, "      var read = function (file, minW, done) {\n        if (!file) return;",
+              "      var read = function (file, minW, done) {\n        if (!file) return;\n"
+              "        if (__A.live) { __A.upPhoto(file, minW, done, function (m) { me.setState({ fmsg: m }); }); return; }")
+script = script.replace("оновлено — клієнти вже бачать його на сторінці.", "оновлено. Клієнти побачать після «Опублікувати».")
+# галерея — до 12 фото
+for a_, b_ in (("gal.length >= 6", "gal.length >= 12"), ("cur.length >= 6", "cur.length >= 12"),
+               ("slice(0, 6 - gal.length)", "slice(0, 12 - gal.length)"), ('gal.length + " з 6"', 'gal.length + " з 12"')):
+    script = script.replace(a_, b_)
+# логотип: завантажений файл замість знака з дизайну
+k = markup.index('<sc-if value="{{pcLogo}}"')
+markup = markup[:k] + ('<sc-if value="{{pcLogoImgOn}}" hint-placeholder-val="{{false}}"><x-img src="{{pcLogoSrc}}" alt="Логотип" '
+                       'style="width:56px;height:56px;object-fit:contain;border-radius:12px;flex:none;background:var(--bg2,#0E1512)"></x-img></sc-if>') + markup[k:]
 # ── розмітка: демо-ролі, «скоро», перенести/скасувати
 k = markup.index('<div class="main"')
 k = markup.index(">", k) + 1

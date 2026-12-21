@@ -348,6 +348,9 @@ a{color:var(--accT,#C8A24A)}a:hover{color:var(--acc2T,#E0BC63)}
 .sk9{width:56%;margin:0 auto;display:flex;flex-direction:column;gap:4px}
 .tpn{font-size:13px;font-weight:600}
 .tpf{font-size:11px;color:var(--dim,#9AAAA1);line-height:1.35}
+/* page_editor */
+.pcf input:focus,.pcf input:focus-visible{outline:none !important;box-shadow:none !important}
+.pcf:focus-within{outline:2px solid var(--acc,#C8A24A);outline-offset:-1px}
 
 
 /* на сайті: без макета браузера */
@@ -733,20 +736,17 @@ html,body{margin:0;min-height:100%;background:#0E1512}
             <div class="tiles4" style="margin-top:14px">
               <div style="background:var(--card,#131C18);border-radius:calc(12px * var(--rk,1));padding:11px calc(13px * var(--dk,1))">
                 <div style="color:var(--dim,#9AAAA1);font-size:12px">Телефон</div>
-                <div style="font-size:15px;margin-top:3px">{{p.phone}}</div>
-                <a href="{{p.telHref}}" style="{{p.telCss}}">Подзвонити</a>
+                <a href="{{p.telHref}}" style="{{p.telCss}}">{{p.phone}}</a><!-- contact-links -->
                 <div style="{{p.telNo}}">номера немає</div>
               </div>
               <div style="background:var(--card,#131C18);border-radius:calc(12px * var(--rk,1));padding:11px calc(13px * var(--dk,1))">
                 <div style="color:var(--dim,#9AAAA1);font-size:12px">Instagram</div>
-                <div style="font-size:15px;margin-top:3px;color:var(--accT,#C8A24A)">{{p.insta}}</div>
-                <a href="{{p.igHref}}" target="_blank" rel="noopener" style="{{p.igCss}}">Написати в Instagram</a>
+                <a href="{{p.igHref}}" target="_blank" rel="noopener" style="{{p.igCss}}">{{p.insta}}</a>
                 <div style="{{p.igNo}}">нік не вказано</div>
               </div>
               <div style="background:var(--card,#131C18);border-radius:calc(12px * var(--rk,1));padding:11px calc(13px * var(--dk,1))">
                 <div style="color:var(--dim,#9AAAA1);font-size:12px">Telegram</div>
-                <div style="font-size:15px;margin-top:3px;color:var(--accT,#C8A24A)">{{p.tg}}</div>
-                <a href="{{p.tgHref}}" target="_blank" rel="noopener" style="{{p.tgCss}}">Написати в Telegram</a>
+                <a href="{{p.tgHref}}" target="_blank" rel="noopener" style="{{p.tgCss}}">{{p.tg}}</a>
                 <div style="{{p.tgNo}}">нік не вказано</div>
               </div>
               <div style="background:var(--card,#131C18);border-radius:calc(12px * var(--rk,1));padding:11px calc(13px * var(--dk,1))">
@@ -1062,6 +1062,11 @@ html,body{margin:0;min-height:100%;background:#0E1512}
             <div style="{{msgCss}}">{{msgTxt}}</div>
             <div style="margin-top:16px;min-height:0">
               <div style="min-width:0">
+                <div style="{{pcBarCss}}">
+                  <div style="flex:1;min-width:180px;font-size:14px">{{pcBarTxt}}</div>
+                  <div onClick="{{pcUndo}}" style="{{pcUndoCss}}">Скасувати зміни</div>
+                  <div onClick="{{pcPublish}}" style="{{pcPubCss}}">Опублікувати</div>
+                </div>
                 <div style="background:var(--card,#131C18);border-radius:calc(14px * var(--rk,1));padding:calc(16px * var(--dk,1))">
                   <div class="cardttl">АДРЕСА СТОРІНКИ</div>
                   <div style="display:flex;align-items:center;gap:10px;background:var(--bg2,#0E1512);border:1px solid var(--line,#26332C);border-radius:calc(11px * var(--rk,1));padding:11px calc(13px * var(--dk,1));margin-top:9px">
@@ -1072,39 +1077,97 @@ html,body{margin:0;min-height:100%;background:#0E1512}
                   <div onClick="{{copyPage}}" style="{{cssAddSvc}}">Скопіювати для біо</div>
                 </div>
                 <div style="background:var(--card,#131C18);border-radius:calc(14px * var(--rk,1));padding:calc(16px * var(--dk,1));margin-top:12px">
-                  <div class="cardttl">ОПИС ЗАКЛАДУ</div>
-                  <textarea rows="3" value="{{fAbout}}" onChange="{{onAbout}}" style="{{cssArea}}"></textarea>
-                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin-top:8px">Цей текст стоїть під назвою закладу на сторінці клієнта.</div>
-                </div>
-                <div style="background:var(--card,#131C18);border-radius:calc(14px * var(--rk,1));padding:calc(16px * var(--dk,1));margin-top:12px">
-                  <div class="cardttl">ФОТО ЗАКЛАДУ ТА КОНТАКТИ</div>
-                  <div onClick="{{goLook}}" style="{{cssCover}}">{{storCover}}</div>
-                  <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:14px;margin-top:8px"><span style="color:var(--dim,#9AAAA1)">Адреса</span><span>{{fAddr}}</span></div>
-                  <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:14px"><span style="color:var(--dim,#9AAAA1)">Телефон</span><span>{{phoneFull}}</span></div>
-                  <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:14px"><span style="color:var(--dim,#9AAAA1)">Instagram</span><span style="color:var(--accT,#C8A24A)">{{igFull}}</span></div>
-                  <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:14px"><span style="color:var(--dim,#9AAAA1)">Графік</span><span>{{storHours}}</span></div>
-                  <div style="height:1px;background:var(--line2,#1C2621);margin:10px 0"></div>
-                  <div class="cardttl">КОЛИ ПРИЙМАЮТЬ МАЙСТРИ</div>
-                  <div class="ruleh" style="margin:8px 0 0 0">Саме ці дні й години клієнт бачить при виборі часу.</div>
-                  <div style="display:flex;flex-direction:column;gap:9px;margin-top:10px">
-                    <sc-for list="{{mastHours}}" as="m" hint-placeholder-count="2">
-                      <div>
-                        <div style="font-size:14px">{{m.n}}</div>
-                        <div style="{{m.css}}">{{m.h}}</div>
-                      </div>
-                    </sc-for>
+                  <div class="cardttl">ШАПКА</div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin-top:6px;line-height:1.45">Логотип і назва — одні на всю сторінку, підвал і бота.</div>
+                  <div style="display:flex;gap:14px;align-items:center;margin-top:12px;flex-wrap:wrap">
+                    <sc-if value="{{pcLogoImgOn}}" hint-placeholder-val="{{false}}"><x-img src="{{pcLogoSrc}}" alt="Логотип" style="width:56px;height:56px;object-fit:contain;border-radius:12px;flex:none;background:var(--bg2,#0E1512)"></x-img></sc-if><sc-if value="{{pcLogo}}" hint-placeholder-val="{{true}}">
+                      <svg width="56" height="56" viewBox="0 0 30 30" role="img" aria-label="Логотип ЛЕЗО" style="flex:none">
+        <rect width="30" height="30" rx="9" style="fill:var(--acc,#C8A24A)"></rect>
+        <path d="M9 8 L21 22 M21 8 L9 22" stroke-width="2.4" stroke-linecap="round" style="stroke:var(--bg,#101914)"></path>
+        <circle cx="9.5" cy="22" r="2.6" fill="none" stroke-width="2" style="stroke:var(--bg,#101914)"></circle>
+        <circle cx="20.5" cy="22" r="2.6" fill="none" stroke-width="2" style="stroke:var(--bg,#101914)"></circle>
+      </svg>
+                    </sc-if>
+                    <sc-if value="{{pcNoLogo}}" hint-placeholder-val="{{false}}">
+                      <div style="width:56px;height:56px;flex:none;border-radius:calc(12px * var(--rk,1));border:1px dashed var(--line,#26332C);display:flex;align-items:center;justify-content:center;color:var(--dim2,#5A6B61);font-size:11px">немає</div>
+                    </sc-if>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap">
+                      <label style="{{fBtnMain}}">Завантажити логотип<input type="file" accept="image/jpeg,image/png,image/webp" onChange="{{pcLogoUp}}" style="display:none"></label>
+                      <div onClick="{{pcLogoDel}}" style="{{cssGhostSm}}">Прибрати</div>
+                    </div>
                   </div>
-                  <div style="{{mastHoursEmpty}}">Майстрів у списку ще немає — клієнт не побачить жодної вільної години.</div>
-                  <div onClick="{{goNal}}" style="{{cssTodoSmall}}">Редагувати в налаштуваннях</div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin-top:6px;line-height:1.45">{{pcLogoNote}}</div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin:12px 0 5px">Назва закладу</div><div class="pcf" style="display:flex;align-items:center;gap:0;padding:calc(11px * var(--dk,1)) calc(13px * var(--dk,1));border-radius:calc(11px * var(--rk,1));background:var(--bg2,#0E1512);border:1px solid var(--line,#26332C)"><input value="{{pc_name}}" onChange="{{pcOn_name}}" placeholder="Назва, як на вивісці" style="flex:1;min-width:0;border:0;background:none;color:var(--ink,#E8E3D8);font-size:15px;font-family:inherit;outline:none"></div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin:12px 0 5px">Підпис типу</div><div class="pcf" style="display:flex;align-items:center;gap:0;padding:calc(11px * var(--dk,1)) calc(13px * var(--dk,1));border-radius:calc(11px * var(--rk,1));background:var(--bg2,#0E1512);border:1px solid var(--line,#26332C)"><input value="{{pc_sub}}" onChange="{{pcOn_sub}}" placeholder="барбершоп" style="flex:1;min-width:0;border:0;background:none;color:var(--ink,#E8E3D8);font-size:15px;font-family:inherit;outline:none"></div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin-top:6px;line-height:1.45">Сам тип — барбершоп — обраний при реєстрації: від нього залежать сторінка й кабінет. Тут лише підпис, наприклад «чоловічий барбершоп».</div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin:12px 0 5px">Місто</div><div class="pcf" style="display:flex;align-items:center;gap:0;padding:calc(11px * var(--dk,1)) calc(13px * var(--dk,1));border-radius:calc(11px * var(--rk,1));background:var(--bg2,#0E1512);border:1px solid var(--line,#26332C)"><input value="{{pc_city}}" onChange="{{pcOn_city}}" placeholder="Місто" style="flex:1;min-width:0;border:0;background:none;color:var(--ink,#E8E3D8);font-size:15px;font-family:inherit;outline:none"></div>
                 </div>
                 <div style="background:var(--card,#131C18);border-radius:calc(14px * var(--rk,1));padding:calc(16px * var(--dk,1));margin-top:12px">
-                  <div class="cardttl">ПЕРЕДОПЛАТА</div>
-                  <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:14px;margin-top:6px"><span style="color:var(--dim,#9AAAA1)">Сума</span><span>{{storPre}}</span></div>
-                  <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:14px"><span style="color:var(--dim,#9AAAA1)">Картка</span><span>{{fCard}}</span></div>
-                  <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:14px"><span style="color:var(--dim,#9AAAA1)">Правила</span><span>{{storRule}}</span></div>
-                  <div onClick="{{goNal}}" style="{{cssTodoSmall}}">Змінити в налаштуваннях</div>
+                  <div class="cardttl">ОБКЛАДИНКА</div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin:12px 0 5px">Текст під назвою</div><textarea rows="2" value="{{pc_lead}}" onChange="{{pcOn_lead}}" placeholder="Порожньо — підставимо ціни з прайсу: «від … ₴»" style="{{cssArea}}"></textarea>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin:12px 0 5px">Текст під карткою</div><textarea rows="2" value="{{pc_about}}" onChange="{{pcOn_about}}" placeholder="Одне-два речення про заклад" style="{{cssArea}}"></textarea>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin-top:6px;line-height:1.45">Порожнє поле — рядка на сторінці немає. Графік підставляється сам із «Налаштувань».</div>
+                  <div onClick="{{pcToLook}}" style="{{cssAddSvc}}">Фото обкладинки, послуг і галереї — у «Вигляді»</div>
                 </div>
-              </div>
+                <div style="background:var(--card,#131C18);border-radius:calc(14px * var(--rk,1));padding:calc(16px * var(--dk,1));margin-top:12px">
+                  <div class="cardttl">ГАЛЕРЕЯ «ЯК У НАС»</div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin:12px 0 5px">Підзаголовок</div><div class="pcf" style="display:flex;align-items:center;gap:0;padding:calc(11px * var(--dk,1)) calc(13px * var(--dk,1));border-radius:calc(11px * var(--rk,1));background:var(--bg2,#0E1512);border:1px solid var(--line,#26332C)"><input value="{{pc_galSub}}" onChange="{{pcOn_galSub}}" placeholder="Що на фото: зал, робочі місця, атмосфера" style="flex:1;min-width:0;border:0;background:none;color:var(--ink,#E8E3D8);font-size:15px;font-family:inherit;outline:none"></div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin-top:6px;line-height:1.45">До 12 фото — додаються у «Вигляді». Немає фото — блоку на сторінці немає.</div>
+                </div>
+                <div style="background:var(--card,#131C18);border-radius:calc(14px * var(--rk,1));padding:calc(16px * var(--dk,1));margin-top:12px">
+                  <div class="cardttl">КОНТАКТИ</div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin:12px 0 5px">Адреса (вулиця, будинок)</div><div class="pcf" style="display:flex;align-items:center;gap:0;padding:calc(11px * var(--dk,1)) calc(13px * var(--dk,1));border-radius:calc(11px * var(--rk,1));background:var(--bg2,#0E1512);border:1px solid var(--line,#26332C)"><input value="{{pc_street}}" onChange="{{pcOn_street}}" placeholder="вулиця і будинок" style="flex:1;min-width:0;border:0;background:none;color:var(--ink,#E8E3D8);font-size:15px;font-family:inherit;outline:none"></div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin:12px 0 5px">Як нас знайти</div><textarea rows="3" value="{{pc_how}}" onChange="{{pcOn_how}}" placeholder="Вхід, поверх, орієнтири, вивіска" style="{{cssArea}}"></textarea>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin-top:6px;line-height:1.45">Опишіть своїми словами: вхід, поверх, орієнтири, вивіска. Порожньо — не показується.</div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin:12px 0 5px">Телефон для клієнтів</div><div class="pcf" style="display:flex;align-items:center;gap:0;padding:calc(11px * var(--dk,1)) calc(13px * var(--dk,1));border-radius:calc(11px * var(--rk,1));background:var(--bg2,#0E1512);border:1px solid var(--line,#26332C)"><span style="color:var(--dim,#9AAAA1);font-size:15px;flex:none">+380</span><input value="{{pc_phone}}" onChange="{{pcOn_phone}}" placeholder="97 111 22 33" style="flex:1;min-width:0;border:0;background:none;color:var(--ink,#E8E3D8);font-size:15px;font-family:inherit;outline:none"></div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin:12px 0 5px">Instagram закладу</div><div class="pcf" style="display:flex;align-items:center;gap:0;padding:calc(11px * var(--dk,1)) calc(13px * var(--dk,1));border-radius:calc(11px * var(--rk,1));background:var(--bg2,#0E1512);border:1px solid var(--line,#26332C)"><span style="color:var(--dim,#9AAAA1);font-size:15px;flex:none">instagram.com/</span><input value="{{pc_ig}}" onChange="{{pcOn_ig}}" placeholder="нік" style="flex:1;min-width:0;border:0;background:none;color:var(--ink,#E8E3D8);font-size:15px;font-family:inherit;outline:none"></div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin:12px 0 5px">Telegram для звʼязку</div><div class="pcf" style="display:flex;align-items:center;gap:0;padding:calc(11px * var(--dk,1)) calc(13px * var(--dk,1));border-radius:calc(11px * var(--rk,1));background:var(--bg2,#0E1512);border:1px solid var(--line,#26332C)"><span style="color:var(--dim,#9AAAA1);font-size:15px;flex:none">t.me/</span><input value="{{pc_tg}}" onChange="{{pcOn_tg}}" placeholder="нік" style="flex:1;min-width:0;border:0;background:none;color:var(--ink,#E8E3D8);font-size:15px;font-family:inherit;outline:none"></div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin-top:6px;line-height:1.45">Людина або канал, що відповідає клієнтам. Бот для запису підключається в «Налаштуваннях».</div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin:12px 0 5px">Мітка на карті</div>
+                  <div style="position:relative;height:150px;border-radius:calc(10px * var(--rk,1));overflow:hidden;background:var(--bg2,#0E1512);border:1px solid var(--line,#26332C)">
+                    <div style="position:absolute;left:0;right:0;top:46%;height:14px;background:var(--card2,#1A241F)"></div>
+                    <div style="position:absolute;top:0;bottom:0;left:30%;width:12px;background:var(--card2,#1A241F)"></div>
+                    <div style="position:absolute;left:52%;top:28%;width:26px;height:26px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--acc,#C8A24A)"></div>
+                    <div style="position:absolute;left:10px;bottom:8px;font-size:12px;color:var(--dim,#9AAAA1)">{{pcAddrFull}}</div>
+                  </div>
+                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
+                    <div onClick="{{pcPinGo}}" style="{{cssGhostSm}}">{{pcPinTxt}}</div>
+                    <div style="color:var(--dim,#9AAAA1);font-size:12px;flex:1;min-width:180px">Google ставить мітку за адресою сам. Якщо не на вході — пересуньте.</div>
+                  </div>
+                </div>
+                <div style="background:var(--card,#131C18);border-radius:calc(14px * var(--rk,1));padding:calc(16px * var(--dk,1));margin-top:12px">
+                  <div class="cardttl">ЗАКЛИК УНИЗУ</div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin:12px 0 5px">Заголовок</div><div class="pcf" style="display:flex;align-items:center;gap:0;padding:calc(11px * var(--dk,1)) calc(13px * var(--dk,1));border-radius:calc(11px * var(--rk,1));background:var(--bg2,#0E1512);border:1px solid var(--line,#26332C)"><input value="{{pc_ctaT}}" onChange="{{pcOn_ctaT}}" placeholder="Короткий заклик записатися" style="flex:1;min-width:0;border:0;background:none;color:var(--ink,#E8E3D8);font-size:15px;font-family:inherit;outline:none"></div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin-top:6px;line-height:1.45">Під ним — графік і кнопка «Записатися», вони підставляються самі.</div>
+                </div>
+                <div style="background:var(--card,#131C18);border-radius:calc(14px * var(--rk,1));padding:calc(16px * var(--dk,1));margin-top:12px">
+                  <div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><div class="cardttl" style="flex:1">ЧАСТО ПИТАЮТЬ</div><div style="font-size:12px;color:var(--dim,#9AAAA1)">{{pcFaqCnt}}</div></div>
+                  <div style="color:var(--dim,#9AAAA1);font-size:12px;margin-top:6px;line-height:1.45">Показуються на сторінці праворуч від кнопки «Написати питання». Натисніть на питання, щоб змінити.</div>
+                  <sc-for list="{{pcFaq}}" as="f" hint-placeholder-count="3">
+                    <div style="border-top:1px solid var(--line2,#1C2621);padding:9px 0">
+                      <div style="{{f.rowCss}}">
+                        <div onClick="{{f.edit}}" style="flex:1;min-width:0">
+                          <div style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{f.qShow}}</div>
+                          <div style="font-size:12px;color:var(--dim,#9AAAA1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px">{{f.aShow}}</div>
+                        </div>
+                        <div onClick="{{f.up}}" title="Підняти вище" style="{{f.upCss}}">↑</div>
+                        <div onClick="{{f.edit}}" style="cursor:pointer;font-size:13px;color:var(--accT,#C8A24A)">Змінити</div>
+                      </div>
+                      <div style="{{f.openCss}}">
+                        <div style="font-size:12px;color:var(--dim,#9AAAA1)">Питання</div>
+                        <div class="pcf" style="display:flex;align-items:center;gap:0;padding:calc(11px * var(--dk,1)) calc(13px * var(--dk,1));border-radius:calc(11px * var(--rk,1));background:var(--bg2,#0E1512);border:1px solid var(--line,#26332C)"><input value="{{f.q}}" onChange="{{f.onQ}}" placeholder="Чи можна без запису?" style="flex:1;min-width:0;border:0;background:none;color:var(--ink,#E8E3D8);font-size:15px;font-family:inherit;outline:none"></div>
+                        <div style="font-size:12px;color:var(--dim,#9AAAA1);margin-top:4px">Відповідь</div>
+                        <textarea rows="2" value="{{f.a}}" onChange="{{f.onA}}" placeholder="Коротко, 1–2 речення" style="{{cssArea}}"></textarea>
+                        <div style="display:flex;gap:10px;align-items:center;margin-top:2px">
+                          <div onClick="{{f.done}}" style="{{cssGhostSm}}">Готово</div>
+                          <div onClick="{{f.del}}" style="cursor:pointer;color:var(--bad,#D98A7A);font-size:13px">Видалити питання</div>
+                        </div>
+                      </div>
+                    </div>
+                  </sc-for>
+                  <div onClick="{{pcFaqAdd}}" style="{{cssAddSvc}}">+ Додати питання</div>
+                </div>
+                              </div>
             </div>
           </div>
         </sc-if>
@@ -1349,6 +1412,11 @@ html,body{margin:0;min-height:100%;background:#0E1512}
                   <div>
                     <div style="color:var(--dim,#9AAAA1);font-size:12px;margin-bottom:5px">Досвід</div>
                     <input value="{{profExp}}" onChange="{{onExp}}" disabled="{{roFlag}}" style="{{cssFieldRO}}">
+                  </div>
+                  <div>
+                    <div style="color:var(--dim,#9AAAA1);font-size:12px;margin-bottom:5px">Зроблено робіт</div>
+                    <input inputmode="numeric" placeholder="наприклад, 1400" value="{{profCuts}}" onChange="{{onCuts}}" disabled="{{roFlag}}" style="{{cssFieldRO}}">
+                    <div style="color:var(--dim,#9AAAA1);font-size:12px;margin-top:5px">На сторінці: «1 400+ стрижок». Порожньо — не показується.</div>
                   </div>
                   <div>
                     <div style="color:var(--dim,#9AAAA1);font-size:12px;margin-bottom:5px">Телефон</div>
@@ -1781,6 +1849,11 @@ html,body{margin:0;min-height:100%;background:#0E1512}
                 <div onClick="{{t.pick}}" style="{{t.css}}">{{t.n}}</div>
               </sc-for>
             </div>
+            <div style="{{pcBarCss}}">
+                  <div style="flex:1;min-width:180px;font-size:14px">{{pcBarTxt}}</div>
+                  <div onClick="{{pcUndo}}" style="{{pcUndoCss}}">Скасувати зміни</div>
+                  <div onClick="{{pcPublish}}" style="{{pcPubCss}}">Опублікувати</div>
+                </div>
             <div style="{{msgCss}}">{{msgTxt}}</div>
             <!-- ШАБЛОН СТОРІНКИ: розташування блоків; кольори — нижче, у темі -->
             <div style="margin-top:16px;background:var(--card,#131C18);border-radius:calc(14px * var(--rk,1));padding:16px calc(18px * var(--dk,1))">
@@ -1861,7 +1934,7 @@ html,body{margin:0;min-height:100%;background:#0E1512}
             <div style="margin-top:16px;background:var(--card,#131C18);border-radius:calc(14px * var(--rk,1));padding:16px calc(18px * var(--dk,1))">
               <div class="rowwrap" style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap">
                 <div style="flex:1;font-size:17px;font-weight:700">Фото на сторінці</div>
-                <div style="font-size:12px;color:var(--dim,#9AAAA1)">змінюєте — одразу видно клієнтам</div>
+                <div style="font-size:12px;color:var(--dim,#9AAAA1)">клієнти побачать після «Опублікувати»</div>
               </div>
               <div style="{{fMsgCss}}">{{fMsg}}</div>
               <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:14px;align-items:stretch">
@@ -1967,10 +2040,7 @@ html,body{margin:0;min-height:100%;background:#0E1512}
                   <div style="{{upNameCss}}">{{upName}}</div>
                 </div>
 
-                <div class="rowwrap" style="display:flex;gap:10px;margin-top:22px;align-items:center">
-                  <div onClick="{{lookSave}}" style="{{saveCss}}">Зберегти і показати клієнтам</div>
-                  <div onClick="{{lookReset}}" style="{{resetCss}}">Повернути як було</div>
-                </div>
+                
                 <div style="{{lookDirtyCss}}">{{lookDirty}}</div>
               </div>
 
@@ -2181,30 +2251,8 @@ html,body{margin:0;min-height:100%;background:#0E1512}
               <div style="background:var(--card,#131C18);border-radius:calc(12px * var(--rk,1));padding:calc(14px * var(--dk,1))">
                 <div class="cardttl">ЗАКЛАД</div>
                 <div style="display:flex;flex-direction:column;gap:12px;margin-top:12px">
-                  <div>
-                    <div class="fldl">Назва — у шапці сторінки клієнта</div>
-                    <input value="{{fName}}" onChange="{{onName}}" style="{{cssInputOk}}">
-                  </div>
-                  <div>
-                    <div class="fldl">Адреса — для карти й маршруту</div>
-                    <input value="{{fAddr}}" onChange="{{onAddr}}" style="{{cssInputOk}}">
-                  </div>
-                  <div>
-                    <div class="fldl">Телефон для клієнтів</div>
-                    <div class="fieldwrap" style="{{phWrap}}">
-                      <span style="color:var(--dim,#9AAAA1);font-size:15px;flex:none">+380</span>
-                      <input inputmode="numeric" placeholder="97 111 22 33" value="{{fPhone}}" onChange="{{onPhone}}" style="flex:1;min-width:0;border:0;background:none;color:var(--ink,#E8E3D8);font-size:15px;font-family:inherit;outline:none">
-                      <span style="{{phMark}}">{{phState}}</span>
-                    </div>
-                    <div style="{{phHintCss}}">{{phHint}}</div>
-                  </div>
-                  <div>
-                    <div class="fldl">Instagram закладу</div>
-                    <div class="fieldwrap" style="{{igWrap}}">
-                      <span style="color:var(--dim,#9AAAA1);font-size:15px;flex:none">instagram.com/</span>
-                      <input placeholder="lezo.barber" value="{{fIg}}" onChange="{{onIg}}" style="flex:1;min-width:0;border:0;background:none;color:var(--ink,#E8E3D8);font-size:15px;font-family:inherit;outline:none">
-                    </div>
-                  </div>
+                  <div style="font-size:14px;line-height:1.5">Назва, адреса, телефон і соцмережі — у «Сторінка закладу → Вміст», щоб не вписувати двічі.
+                    <div onClick="{{pcToInfo}}" style="{{cssAddSvc}}">Відкрити «Вміст»</div></div>
                   <div style="{{bmRowCss}}">
                     <div class="fldl">Пошта бізнесу — рахунки й важливі листи від zapys</div>
                     <input type="email" inputmode="email" value="{{fBmail}}" onChange="{{onBmail}}" style="{{bmInCss}}">
@@ -2559,12 +2607,8 @@ html,body{margin:0;min-height:100%;background:#0E1512}
                 </sc-if>
                 <div class="tgsep"></div>
                 <div class="tgsubh">Telegram для звʼязку</div>
-                <div class="tgns" style="margin-top:4px">Канал закладу або людина, яка відповідає клієнтам. Зʼявиться в контактах на сторінці закладу.</div>
-                <div class="tgnbtns" style="margin-top:10px">
-                  <div class="tgpre"><em>t.me/</em><input class="tgin" value="{{tgCt}}" onChange="{{tgCtType}}" placeholder="lezo_barber"></div>
-                  <div class="{{tgCtBtnCls}}" onClick="{{tgCtSave}}">{{tgCtBtnTxt}}</div>
-                </div>
-                <div class="{{tgCtCls}}">{{tgCtMsg}}</div>
+                <div class="tgns" style="margin-top:4px">Вказується у «Сторінка закладу → Вміст → Контакти».</div>
+                <div class="tglink" style="margin-top:8px" onClick="{{pcToInfo}}">Відкрити «Вміст»</div>
               </div>
 
 
@@ -5136,6 +5180,7 @@ class Component extends DCLogic {
     var PP = profOf(pName);
     v.profSpec = PP.spec;   v.onSpec = profPut(pName, "spec");
     v.profExp = PP.exp;     v.onExp = profPut(pName, "exp");
+    v.profCuts = PP.cuts === undefined ? "" : PP.cuts; v.onCuts = profPut(pName, "cuts");
     v.profIg = PP.ig;       v.onIg2 = profPut(pName, "ig");
     v.profTg = PP.tg;       v.onTg2 = profPut(pName, "tg");
     v.profBioV = PP.bio;    v.onBio2 = profPut(pName, "bio");
@@ -6700,6 +6745,7 @@ class Component extends DCLogic {
       me.setState({ msg: "Посилання " + v.bizLink + " скопійовано — вставляйте в біо." });
     };
     v.goNal = function () { me.setState({ s: "nal", msg: "" }); };
+    v.pcToInfo = function () { me.setState({ s: "stor", stab: "info", msg: "" }); };
     v.goLook = function () { me.setState({ s: "stor", stab: "look", msg: "" }); };
     var stab = S.stab || "info";
     var stabChip = function (k, n) {
@@ -6710,10 +6756,71 @@ class Component extends DCLogic {
           + "border-bottom:2px solid " + (stab === k ? "var(--acc,#C8A24A)" : "transparent") + ";"
           + (stab === k ? "color:var(--ink,#E8E3D8);font-weight:600" : "color:var(--dim,#9AAAA1)") };
     };
-    v.storTabs = [stabChip("info", "Інформація"), stabChip("look", "Вигляд")];
+
+    // ═══ СТОРІНКА ЗАКЛАДУ → ВМІСТ: чернетка, яку бачить лише команда, і опублікована версія ═══
+    var LOOKDIRTY = dirty, lookSave0 = v.lookSave, lookReset0 = v.lookReset;
+    (function () {
+      var PC0 = {"logo": 1, "name": "ЛЕЗО", "sub": "барбершоп", "city": "Хмельницький", "street": "вул. Проскурівська 24", "how": "Вхід з двору, друга арка від перехрестя. Вивіска з ножицями.", "lead": "Стрижка від 500 ₴, з бородою від 850 ₴.", "about": "Два барбери, класика і фейди. Записатися можна за хвилину, без дзвінків.", "ctaT": "Крісло вільне — беріть годину", "phone": "67 100 92 40", "ig": "lezo.barber", "tg": "lezo_barber", "galSub": "Зал, крісла й місце, де можна почекати свою чергу.", "faq": [{"q": "Чи можна без запису?", "a": "Можна, якщо є вільне вікно. Надійніше глянути вільні години й записатися — це хвилина."}, {"q": "Скільки триває стрижка?", "a": "Чоловіча стрижка — приблизно 60 хвилин, стрижка з бородою — близько 90."}, {"q": "Чим можна оплатити?", "a": "Картка і готівка. Переказ на картку теж приймаємо."}, {"q": "Чи можна обрати майстра?", "a": "Так — при записі оберіть майстра або «будь-хто вільний»."}]};
+      var PCP = S.pcPub || PC0, PCD = S.pcDraft || PCP;
+      var put = function (k) { return function (e) {
+        var val = e && e.target ? e.target.value : e, cur = me.state.pcDraft || me.state.pcPub || PC0, nx = {}, q;
+        for (q in cur) nx[q] = cur[q]; nx[k] = val; me.setState({ pcDraft: nx, pcMsg: "" });
+      }; };
+      var set = function (k, val) { return function () { put(k)(val); }; };
+      ["name", "sub", "city", "street", "how", "lead", "about", "ctaT", "phone", "ig", "tg", "galSub"].forEach(function (k) {
+        v["pc_" + k] = PCD[k] || ""; v["pcOn_" + k] = put(k);
+      });
+      var pcd = JSON.stringify(PCD) !== JSON.stringify(PCP);
+      var dirty = pcd || LOOKDIRTY;             // одна кнопка на «Вміст» і «Вигляд»
+      v.pcDirty = dirty;
+      v.pcBarCss = "position:sticky;top:0;z-index:3;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0 12px;"
+        + "padding:12px calc(14px * var(--dk,1));border-radius:calc(12px * var(--rk,1));"
+        + (dirty ? "background:var(--accbg,#2A2415);border:1px solid var(--acc,#C8A24A)" : "background:var(--card,#131C18);border:1px solid var(--line2,#1C2621)");
+      v.pcBarTxt = S.pcMsg || (dirty ? "Є зміни, яких клієнти ще не бачать" : "Усе опубліковано — клієнти бачать саме це");
+      v.pcPubCss = "border-radius:calc(10px * var(--rk,1));padding:9px 16px;font-size:14px;font-weight:600;"
+        + (dirty ? "cursor:pointer;background:var(--acc,#C8A24A);color:var(--onacc,#101914)" : "cursor:default;background:var(--card2,#1A231E);color:var(--dim2,#5A6B61)");
+      v.pcUndoCss = dirty ? "cursor:pointer;font-size:13px;color:var(--dim,#9AAAA1);padding:6px 4px" : "display:none";
+      v.pcPublish = dirty ? function () {
+        if (LOOKDIRTY) lookSave0();
+        me.setState({ pcPub: PCD, pcDraft: null, pcMsg: "Опубліковано. Сторінка й бот уже показують нове." });
+      } : function () {};
+      v.pcUndo = function () { if (LOOKDIRTY) lookReset0(); me.setState({ pcDraft: null, pcMsg: "Зміни скасовано." }); };
+      // логотип
+      v.pcLogo = !!PCD.logo; v.pcNoLogo = !PCD.logo;
+      v.pcLogoDel = set("logo", 0);
+      v.pcLogoUp = function () { put("logo")(1); };
+      v.pcLogoNote = PCD.logo ? "Квадратне, PNG, JPG або WEBP, до 2 МБ. Прозорий фон — найкраще."
+                              : "Логотипа немає — у шапці лишається тільки назва, впритул до лівого краю.";
+      // часті питання
+      var faq = PCD.faq || [];
+      var faqPut = function (list) { put("faq")(list); };
+      var fo = S.pcFaqOpen;
+      v.pcFaq = faq.map(function (f, i) {
+        var open = fo === i;
+        return { q: f.q, a: f.a, n: i + 1,
+          qShow: f.q || "Нове питання", aShow: f.a || "відповіді ще немає",
+          openCss: open ? "display:flex;flex-direction:column;gap:6px;margin-top:8px" : "display:none",
+          rowCss: open ? "display:none" : "display:flex;gap:10px;align-items:center;cursor:pointer",
+          edit: function () { me.setState({ pcFaqOpen: i }); },
+          done: function () { me.setState({ pcFaqOpen: null }); },
+          onQ: function (e) { var l = faq.slice(); l[i] = { q: e.target.value, a: f.a }; faqPut(l); },
+          onA: function (e) { var l = faq.slice(); l[i] = { q: f.q, a: e.target.value }; faqPut(l); },
+          del: function () { var l = faq.slice(); l.splice(i, 1); me.setState({ pcFaqOpen: null }); faqPut(l); },
+          up: i ? function () { var l = faq.slice(); var x = l[i - 1]; l[i - 1] = l[i]; l[i] = x; faqPut(l); } : function () {},
+          upCss: i ? "cursor:pointer;color:var(--dim,#9AAAA1);font-size:15px;padding:2px 6px" : "visibility:hidden;padding:2px 6px" };
+      });
+      v.pcFaqAdd = function () { me.setState({ pcFaqOpen: faq.length }); faqPut(faq.concat([{ q: "", a: "" }])); };
+      v.pcFaqCnt = faq.length ? faq.length + " " + (faq.length === 1 ? "питання" : faq.length < 5 ? "питання" : "питань") : "немає — блок «Часто питають» не показується";
+      v.pcPin = !!S.pcPin;
+      v.pcPinGo = function () { me.setState({ pcPin: !me.state.pcPin, pcMsg: me.state.pcPin ? "Мітку збережено в чернетці." : "" }); };
+      v.pcPinTxt = S.pcPin ? "Готово" : "Пересунути мітку";
+      v.pcAddrFull = [PCD.city, PCD.street].filter(Boolean).join(", ");
+      v.pcToLook = function () { me.setState({ s: "stor", stab: "look", msg: "" }); };
+    })();
+    v.storTabs = [stabChip("info", "Вміст"), stabChip("look", "Вигляд")];
     v.storSub = stab === "look"
       ? "Кольори, шрифт і оформлення тієї сторінки, яку бачать клієнти"
-      : "Те, що бачать клієнти за посиланням з Instagram";
+      : "Тексти й контакти сторінки. Клієнти побачать зміни після «Опублікувати».";
     // графік одним рядком: сусідні однакові дні зливаються
     var segs = [];
     for (var i3 = 0; i3 < 7; i3++) {
@@ -6754,6 +6861,7 @@ class Component extends DCLogic {
       // читає файл, перевіряє тип, розмір і ширину; повертає dataURL
       var read = function (file, minW, done) {
         if (!file) return;
+        if (__A.live) { __A.upPhoto(file, minW, done, function (m) { me.setState({ fmsg: m }); }); return; }
         if (!/^image\//.test(file.type || "image/")) { me.setState({ fmsg: "Це не фото. Оберіть JPG, PNG або WEBP." }); return; }
         if (file.size > 10 * 1024 * 1024) { me.setState({ fmsg: "Файл більший за 10 МБ. Зменште його або оберіть інше фото." }); return; }
         var fr = new FileReader();
@@ -6782,7 +6890,7 @@ class Component extends DCLogic {
           up: function (e) { read(fileOf(e), minW, function (url, w, h) {
             var p = {}; p[key] = url; p[key + "Pos"] = "center";
             var warn = !vert && h > w ? " Фото вертикальне — краще горизонтальне, інакше верх і низ обріжуться." : vert && w > h ? " Фото горизонтальне — тут краще вертикальне." : "";
-            save(p, ttl + " оновлено — клієнти вже бачать його на сторінці." + warn); }); },
+            save(p, ttl + " оновлено. Клієнти побачать після «Опублікувати»." + warn); }); },
           delCss: src ? "font-size:13px;cursor:pointer;color:var(--bad,#D98A7A)" : "display:none",
           del: function () { var p = {}; p[key] = ""; save(p, ttl + " прибрано."); },
           posLbl: src ? "Показувати:" : "",
@@ -6793,16 +6901,16 @@ class Component extends DCLogic {
       v.fGalWhere = "Окремий блок «" + "Як у нас" + "» нижче на сторінці: перше фото велике, решта — плиткою. Поки фото немає, блок не показується.";
       var gal = PH.gal || [];
       v.fGalTtl = "ГАЛЕРЕЯ · " + "ЗАЛ І АТМОСФЕРА";
-      v.fGalCnt = gal.length + " з 6";
+      v.fGalCnt = gal.length + " з 12";
       v.fGal = gal.map(function (src, i) { return { src: src,
         del: function () { var g = gal.slice(); g.splice(i, 1); save({ gal: g }, "Фото прибрано з галереї."); },
         leftCss: i ? "position:absolute;top:6px;left:6px;width:26px;height:26px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;cursor:pointer" : "display:none",
         left: function () { var g = gal.slice(), x = g[i]; g[i] = g[i - 1]; g[i - 1] = x; save({ gal: g }); } }; });
-      v.fGalAddCss = gal.length >= 6 ? "display:none" : "aspect-ratio:4/3;border-radius:calc(8px * var(--rk,1));border:1.5px dashed var(--line,#26332C);display:flex;align-items:center;justify-content:center;font-size:13px;cursor:pointer;color:var(--accT,#C8A24A);text-align:center";
+      v.fGalAddCss = gal.length >= 12 ? "display:none" : "aspect-ratio:4/3;border-radius:calc(8px * var(--rk,1));border:1.5px dashed var(--line,#26332C);display:flex;align-items:center;justify-content:center;font-size:13px;cursor:pointer;color:var(--accT,#C8A24A);text-align:center";
       v.fGalUp = function (e) {
         var files = e && e.target && e.target.files ? Array.prototype.slice.call(e.target.files, 0, 6 - gal.length) : [];
         files.forEach(function (f) { read(f, 800, function (url) {
-          var cur = (me.state.fph || PHOTO0).gal || []; if (cur.length >= 6) return;
+          var cur = (me.state.fph || PHOTO0).gal || []; if (cur.length >= 12) return;
           var p = me.state.fph || PHOTO0;
           me.setState({ fph: { hero: p.hero, heroPos: p.heroPos, detail: p.detail, detailPos: p.detailPos, gal: cur.concat([url]) },
             fmsg: "Фото додано в галерею. Стрілкою ‹ можна поставити його раніше." }); }); });
@@ -7501,9 +7609,8 @@ class Component extends DCLogic {
       var tgNick = (who.tg || "").replace(/^@/, "").trim();
       var noDash = function (x) { return x && x !== "—" ? x : ""; };
       igNick = noDash(igNick); tgNick = noDash(tgNick);
-      var actCss = "display:inline-block;margin-top:9px;border:1px solid var(--line,#26332C);border-radius:calc(9px * var(--rk,1));"
-        + "padding:7px 11px;font-size:13px;color:var(--accT,#C8A24A);text-decoration:none;cursor:pointer";
-      var noCss = "color:var(--dim2,#5A6B61);font-size:12px;margin-top:11px";
+      var actCss = "display:inline-block;font-size:15px;margin-top:3px;color:var(--accT,#C8A24A);text-decoration:underline;text-underline-offset:3px;cursor:pointer;word-break:break-all";
+      var noCss = "color:var(--dim2,#5A6B61);font-size:15px;margin-top:3px";
       var MONR = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня",
                   "серпня", "вересня", "жовтня", "листопада", "грудня"];
       var fParts = (who.first || "").split(" ");
@@ -7871,8 +7978,8 @@ class Component extends DCLogic {
   "use strict";
   var BASE = location.pathname.replace(/\/?$/, "/");            // /<заклад>/kabinet/
   var NAME = BASE.split("/")[1];
-  var INFO = null, ROWS = [], COMP = null;
-  var LIVE = { zap: 1, kli: 1, nov: 1, nk: 1 };                            // що вже працює по-справжньому
+  var INFO = null, ROWS = [], COMP = null, PAGE0 = null;
+  var LIVE = { zap: 1, kli: 1, nov: 1, nk: 1, stor: 1 };                            // що вже працює по-справжньому
   var MON = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
   var DAYS = ["Понеділок", "Вівторок", "Середа", "Четвер", "Пʼятниця", "Субота", "Неділя"];
   function api(p, body) {
@@ -7905,7 +8012,7 @@ class Component extends DCLogic {
 
   // клієнти — з бази клієнтів сервера (одна картка на номер); записи бота → формат дизайну
   var CLIENTS = [], BYID = {};
-  var SRCN = { bot: "Телеграм-бот", site: "Сторінка закладу", manual: "Записали вручну" };
+  var SRCN = { bot: "прийшов через Телеграм-бот", site: "прийшов через сторінку закладу", manual: "записали вручну" };
   function bookSrc(r) {
     if (r.source === "сайт") return "Записався сам на сайті";
     if (!r.source && (r.chat_id || 0) > 0) return "Записався сам у боті";
@@ -7916,7 +8023,7 @@ class Component extends DCLogic {
     BYID = {};
     CLIENTS.forEach(function (c) {
       var p = { id: c.id, name: c.name || "Клієнт", sex: c.sex === "ж" ? "ж" : "ч", phone: pretty(c.phone),
-        insta: c.ig ? "@" + c.ig : "—", tg: c.username ? "@" + c.username : (c.chat_id ? "Є в боті" : "—"),
+        insta: c.ig ? "@" + c.ig : "—", tg: c.username ? "@" + c.username : (c.chat_id ? (c.tg_name || c.name || "Telegram") + " · без ніку" : "—"),
         visits: 0, spentN: 0, miss: 0, mst: [], firstIso: String(c.first_seen || "").slice(0, 10), lastIso: "",
         note: c.note || "", _c: c };
       people[c.phone] = p; BYID[p.id] = p;
@@ -7947,7 +8054,7 @@ class Component extends DCLogic {
       p.last = p.lastIso ? (+l[2]) + " " + MON[+l[1] - 1] : "ще не був";
       if (p.lastIso) p.ago = Math.round((new Date(T) - new Date(p.lastIso)) / 864e5);
       p.spent = uah(p.spentN); p.dep = uah(0);
-      var src = p._c && SRCN[p._c.source] ? "прийшов через " + SRCN[p._c.source] : "";
+      var src = p._c && SRCN[p._c.source] ? SRCN[p._c.source] : "";
       p.tag = [p.visits ? p.visits + " " + (p.visits === 1 ? "візит" : p.visits < 5 ? "візити" : "візитів") : "новий",
                p.mst.length ? "ходить до " + p.mst.join(", ") : "", src].filter(Boolean).join(" · ");
       return p;
@@ -8121,6 +8228,114 @@ class Component extends DCLogic {
     return false;
   }
 
+
+  // ─── «Сторінка закладу»: чернетка на сервері, одна публікація для «Вмісту» і «Вигляду» ───
+  var SRV = { dirty: false, fresh: true }, MEDIA = {}, SENT = "", SAVE_T = null, SAVING = null, PG_MSG = "";
+  var MURL = function (fn) { return "/" + NAME + "/site/m/" + fn; };
+  var urlOf = function (m) { if (!m || !m.src) return ""; var u = MURL(m.src.m || m.src.l || m.src.s); MEDIA[u] = m; return u; };
+  var PCKEYS = ["name", "sub", "city", "street", "how", "lead", "about", "ctaT", "phone", "ig", "tg", "galSub"];
+  function pcFrom(d) {
+    var o = { logo: d.logo === 1 ? 1 : (d.logo && d.logo.src ? d.logo : 0), faq: (d.faq || []).map(function (f) { return { q: f.q, a: f.a }; }) };
+    PCKEYS.forEach(function (k) { o[k] = d[k] || ""; });
+    return o;
+  }
+  function phFrom(d) {
+    return { hero: d.hero === "none" ? "" : d.hero && d.hero.src ? urlOf(d.hero) : (window.PHOTO0 || {}).hero || "",
+             heroPos: d.heroPos || "center",
+             detail: d.detail === "none" ? "" : d.detail && d.detail.src ? urlOf(d.detail) : (window.PHOTO0 || {}).detail || "",
+             detailPos: d.detailPos || "center",
+             gal: (d.gal || []).map(urlOf) };
+  }
+  function toServer() {
+    var S = COMP.state, pc = S.pcDraft || S.pcPub, ph = S.fph || window.PHOTO0 || {};
+    if (!pc) return null;
+    var med = function (u, def) { return !u ? "none" : MEDIA[u] ? MEDIA[u] : null; };   // null — фото з дизайну
+    var o = {}; PCKEYS.forEach(function (k) { o[k] = pc[k] || ""; });
+    o.faq = pc.faq || []; o.logo = pc.logo === 1 ? 1 : (pc.logo && pc.logo.src ? pc.logo : null);
+    o.hero = med(ph.hero); o.heroPos = ph.heroPos || "center";
+    o.detail = med(ph.detail); o.detailPos = ph.detailPos || "center";
+    o.gal = (ph.gal || []).map(function (u) { return MEDIA[u]; }).filter(Boolean);
+    o.tpl = +(S.tpl || (S.pub && S.pub.tpl) || window.TPL_DEF || 1);
+    return o;
+  }
+  function saveNow() {
+    var d = toServer(); if (!d) return Promise.resolve();
+    var j = JSON.stringify(d); if (j === SENT) return SAVING || Promise.resolve();
+    SENT = j;
+    SAVING = api("page", { draft: d }).then(function (r) {
+      if (r._code === 200) { SRV.dirty = r.dirty; SRV.fresh = false; }
+      else PG_MSG = r.error || "Не вдалося зберегти чернетку.";
+      SAVING = null; if (COMP) COMP.forceUpdate();
+    }).catch(function () { SAVING = null; PG_MSG = "Немає звʼязку із сервером — зміни не збережені."; COMP.forceUpdate(); });
+    return SAVING;
+  }
+  function saveSoon() { clearTimeout(SAVE_T); SAVE_T = setTimeout(saveNow, 600); }
+  function applyPage(st, comp) {
+    SRV.dirty = st.dirty; SRV.fresh = st.fresh;
+    if (st.fresh) return;                                     // нічого не збережено — показуємо тексти дизайну
+    var pub = st.pub || st.draft;
+    comp.state.pcPub = pcFrom(pub);
+    comp.state.pcDraft = st.dirty ? pcFrom(st.draft) : null;
+    comp.state.fph = phFrom(st.draft);
+    comp.state.tpl = st.draft.tpl || 1;
+    SENT = JSON.stringify(st.draft);
+  }
+  function upload(file, kind) {
+    return fetch(BASE + "api/media?kind=" + kind, { method: "POST", body: file, credentials: "same-origin",
+      headers: { "Content-Type": file.type || "application/octet-stream" } })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j._code = r.status; return j; }); });
+  }
+  A.upPhoto = function (file, minW, done, err) {
+    if (!/^image\//.test(file.type || "")) return err("Це не фото. Оберіть JPG, PNG або WEBP.");
+    if (file.size > 15 * 1024 * 1024) return err("Файл більший за 15 МБ. Оберіть інше фото.");
+    err("Завантажую фото…");
+    upload(file, "gal").then(function (j) {
+      if (j._code !== 200) return err(j.error || "Не вдалося завантажити фото.");
+      if (j.w < minW) return err("Фото замале: " + j.w + " px завширшки, а треба від " + minW + " px — інакше на компʼютері воно буде розмитим.");
+      done(urlOf(j), j.w, j.h); saveSoon();
+    }).catch(function () { err("Немає звʼязку із сервером."); });
+  };
+  function pageBar(v) {
+    var dirty = SRV.dirty || !!SAVE_T && SENT !== JSON.stringify(toServer());
+    v.pcBarCss = String(v.pcBarCss || "").replace(/background:[^;]*;border:1px solid [^;"]*/, dirty
+      ? "background:var(--accbg,#2A2415);border:1px solid var(--acc,#C8A24A)" : "background:var(--card,#131C18);border:1px solid var(--line2,#1C2621)");
+    v.pcBarTxt = PG_MSG || (SAVING ? "Зберігаю чернетку…" : dirty ? "Є зміни, яких клієнти ще не бачать" : "Усе опубліковано — клієнти бачать саме це");
+    v.pcPubCss = "border-radius:calc(10px * var(--rk,1));padding:9px 16px;font-size:14px;font-weight:600;"
+      + (dirty ? "cursor:pointer;background:var(--acc,#C8A24A);color:var(--onacc,#101914)" : "cursor:default;background:var(--card2,#1A231E);color:var(--dim2,#5A6B61)");
+    v.pcUndoCss = dirty ? "cursor:pointer;font-size:13px;color:var(--dim,#9AAAA1);padding:6px 4px" : "display:none";
+    var dPub = v.pcPublish, dUndo = v.pcUndo;
+    v.pcPublish = function () {
+      if (!dirty) return;
+      clearTimeout(SAVE_T); SAVE_T = null;
+      Promise.resolve(saveNow()).then(function () { return api("publish", { by: byName() }); }).then(function (r) {
+        if (r._code !== 200) { PG_MSG = r.error || "Не вдалося опублікувати."; return COMP.forceUpdate(); }
+        SRV.dirty = false; PG_MSG = ""; dPub();
+        COMP.setState({ pcPub: COMP.state.pcDraft || COMP.state.pcPub, pcDraft: null, pcMsg: "Опубліковано. Сторінка вже показує нове." });
+      });
+    };
+    v.pcUndo = function () {
+      clearTimeout(SAVE_T); SAVE_T = null;
+      api("undo", {}).then(function (r) {
+        if (r._code !== 200) return;
+        dUndo(); applyPage(r, COMP); SENT = JSON.stringify(r.draft);
+        COMP.setState({ pcMsg: "Зміни скасовано." });
+      });
+    };
+    // логотип: справжній файл
+    var pc = COMP.state.pcDraft || COMP.state.pcPub || {};
+    v.pcLogo = pc.logo === 1; v.pcLogoImgOn = !!(pc.logo && pc.logo.src); v.pcLogoSrc = pc.logo && pc.logo.src ? MURL(pc.logo.src.s) : "";
+    v.pcNoLogo = !pc.logo;
+    v.pcLogoUp = function (e) {
+      var f = e && e.target && e.target.files ? e.target.files[0] : null; if (!f) return;
+      PG_MSG = "Завантажую логотип…"; COMP.forceUpdate();
+      upload(f, "logo").then(function (j) {
+        PG_MSG = j._code === 200 ? "" : (j.error || "Не вдалося завантажити логотип.");
+        if (j._code === 200) { var cur = COMP.state.pcDraft || COMP.state.pcPub, nx = {}, k; for (k in cur) nx[k] = cur[k]; nx.logo = j; COMP.setState({ pcDraft: nx }); }
+        else COMP.forceUpdate();
+      });
+    };
+  }
+
   function wrap(comp) {
     var orig = comp.renderVals.bind(comp);
     comp.renderVals = function () {
@@ -8145,8 +8360,9 @@ class Component extends DCLogic {
       if (v.p && BYID[S.person] && BYID[S.person]._c) {
         var c = BYID[S.person]._c;
         if (!c.username && c.chat_id) {
-          v.p.tgHref = "tg://user?id=" + c.chat_id;
-          v.p.tgCss = "display:inline-block;margin-top:9px;border:1px solid var(--line,#26332C);border-radius:calc(9px * var(--rk,1));padding:7px 11px;font-size:13px;color:var(--accT,#C8A24A);text-decoration:none;cursor:pointer";
+          // ніку немає: відкриваємо чат за номером телефону (Telegram знаходить людину за ним)
+          v.p.tgHref = "https://t.me/+380" + c.phone;
+          v.p.tgCss = "display:inline-block;font-size:15px;margin-top:3px;color:var(--accT,#C8A24A);text-decoration:underline;text-underline-offset:3px;cursor:pointer;word-break:break-all";
           v.p.tgNo = "display:none";
         }
       }
@@ -8162,6 +8378,7 @@ class Component extends DCLogic {
       v.logout = function () { api("logout", {}).then(function () { location.reload(); }); };
       v.siteHref = INFO.site;
       v.bizLink = location.host + INFO.site;
+      if (v.pcBarCss !== undefined) pageBar(v);
       return v;
     };
   }
@@ -8179,6 +8396,12 @@ class Component extends DCLogic {
     if (INFO.bot) comp.state.tgb = { u: INFO.bot, n: INFO.business };   // бот уже підключений
     window.addEventListener("resize", function () { var d = dev(); if (d !== comp.state.dev) comp.setState({ dev: d }); });
     wrap(comp);
+    if (PAGE0) applyPage(PAGE0, comp);
+    var ss = comp.setState.bind(comp);
+    comp.setState = function (p, cb) {
+      ss(p, cb);
+      if (p && (p.pcDraft !== undefined || p.fph !== undefined || p.pub !== undefined || p.lookT !== undefined || p.tpl !== undefined)) saveSoon();
+    };
     var tpl = document.createElement("div");
     tpl.innerHTML = document.getElementById("tpl").innerHTML;
     DCMount(document.getElementById("app"), tpl, comp);
@@ -8202,7 +8425,7 @@ class Component extends DCLogic {
       return gate(/[?&]e=1/.test(location.search) ? "Посилання вже використане або застаріло. Попросіть нове." : "");
     }
     INFO = j;
-    return reload().then(start);
+    return Promise.all([reload(), api("page").then(function (p) { if (p._code === 200) PAGE0 = p; })]).then(start);
   }).catch(function (e) {
     // показуємо саму причину: так її видно без консолі браузера
     var why = String((e && (e.stack || e.message)) || e).slice(0, 600).replace(/</g, "&lt;");

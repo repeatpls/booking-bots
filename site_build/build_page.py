@@ -1,6 +1,6 @@
 # Збирає site.html з дизайну закладу на полотні (.dc.html): ті самі стилі, розмітка й логіка,
 # лише без рамки полотна. Рушій — runtime.js; справжні дані — adapter.js.
-import re, sys, json
+import json, re, sys, json
 SRC, OUT, ADAPTER = sys.argv[1], sys.argv[2], (sys.argv[3] if len(sys.argv) > 3 else "")
 t = open(SRC, encoding="utf-8").read()
 css = t[t.index("<helmet>") + 8:t.index("</helmet>")]
@@ -27,7 +27,7 @@ def img(s):
     return s
 markup, script = img(markup), img(script)
 # таблиці: парсер HTML виносить <sc-for> з <tbody>, тож у шаблоні вони під іменем x-*
-for tg in ("table", "thead", "tbody", "tr", "td", "th"):
+for tg in ("table", "thead", "tbody", "tr", "td", "th", "img"):
     markup = re.sub(r"<(/?)%s\b" % tg, r"<\1x-%s" % tg, markup)
 if ADAPTER:
     # точки підключення справжніх даних
@@ -39,9 +39,27 @@ if ADAPTER:
     markup = markup.replace("Запис №148.", "Запис №{{recNo}}.")
     markup = markup.replace("З акаунтом ваші записи й історія зберігаються, а наступного разу досить двох дотиків.",
                             "Натисніть кнопку — бот надішле нагадування перед візитом, а запис можна буде перенести чи скасувати.")
-    css += "\n/* на сайті поки без кабінету клієнта й листів */\n.cnfnext .nxt2,.mailrem,.vp .t-ask{display:none !important}\n"
+    css += "\n/* на сайті поки без кабінету клієнта й листів */\n.cnfnext .nxt2,.mailrem{display:none !important}\n"
+    # фото з кабінету: три розміри, браузер бере потрібний
+    n = 0; BASECSS = {}
+    for cls, key, sizes in (("hero", "hero", "100vw"), ("pcOnly", "detail", "(min-width: 900px) 40vw, 100vw")):
+        pat = r'<x-img class="%s" src="img/site/%s\.webp"([^>]*?) style="([^"]*)"' % (cls, key)
+        m = re.search(pat, markup)
+        BASECSS[key] = m.group(2) if m else ""
+        markup, k = re.subn(pat, lambda m: '<x-img class="%s" src="{{%sSrc}}" srcset="{{%sSet}}" sizes="%s"%s style="{{%sImgCss}}"'
+                            % (cls, key, key, sizes, m.group(1), key), markup)
+        n += k
+    assert n == 2, ("photos", n)
+    # завантажений логотип — замість знака з дизайну (у шапці й підвалі)
+    for size in ("27", "24"):
+        pat = r'(<sc-if value="\{\{hasLogo\}\}" hint-placeholder-val="\{\{true\}\}">)(<svg width="%s")' % size
+        markup, k = re.subn(pat, r'<sc-if value="{{logoImgOn}}" hint-placeholder-val="{{false}}"><x-img src="{{logoImg}}" alt="" '
+                            r'style="width:%spx;height:%spx;object-fit:contain;flex:none"></x-img></sc-if>\1\2' % (size, size), markup)
+        assert k == 1, ("logo", size, k)
 runtime = open(__file__.replace("build_page.py", "runtime.js"), encoding="utf-8").read()
 adapter = open(ADAPTER, encoding="utf-8").read() if ADAPTER else ""
+if ADAPTER:
+    adapter = "window.__IMGCSS = %s;\n" % json.dumps(BASECSS) + adapter
 html = """<!doctype html>
 <html lang="uk">
 <head>

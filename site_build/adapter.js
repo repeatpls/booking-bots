@@ -4,6 +4,7 @@
 (function () {
   "use strict";
   var BASE = location.pathname.replace(/\/?$/, "/");
+  var NAME = BASE.split("/")[1];
   var DW0 = { 0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7 };          // бот: 0 = Пн; сторінка: 1 = Пн
   var INFO = null, FREE = {}, LOADING = {}, COMP = null, BOOKED = null;
   function api(p, body) {
@@ -27,6 +28,7 @@
     // BIZSET: графік, послуги й ціни — з бота; адреса й тексти — з дизайну
     biz: function (B) {
       var I = INFO, open = I.workdays || [];
+      pageBiz(B);
       B.hours = [0, 1, 2, 3, 4, 5, 6].map(function (i) { return [open.indexOf(i) >= 0 ? 1 : 0, hm(I.from), hm(I.to)]; });
       B.rules.leadMin = 0; B.rules.gap = 0;
       B.rules.step = I.step || B.rules.step;
@@ -57,6 +59,7 @@
     },
     // вільні години — з бота, на обраний день
     after: function () {
+      pageAfter();
       STEP = BIZSET.rules.step; GAP = 0;
       for (var k in BIZSET.masters) SHIFT[k] = [BIZSET.masters[k].from * 60, BIZSET.masters[k].to * 60];
       hoursFor = function (mid, dur) {
@@ -84,6 +87,48 @@
       if (typeof SCREENS !== "undefined" && SCREENS.done) SCREENS.done.s = "ваш запис";
     }
   };
+  // ─── вміст сторінки, опублікований у кабінеті (поки нічого не опубліковано — тексти дизайну) ───
+  var PG = null;
+  function MURL(fn) { return "/" + NAME + "/site/m/" + fn; }
+  function mset(m) { if (!m || !m.src) return ""; var s = m.src, o = []; if (s.s) o.push(MURL(s.s) + " 400w"); if (s.m && s.m !== s.s) o.push(MURL(s.m) + " 1200w"); if (s.l && s.l !== s.m) o.push(MURL(s.l) + " 2400w"); return o.join(", "); }
+  function msrc(m, k) { return m && m.src ? MURL(m.src[k] || m.src.m || m.src.l || m.src.s) : ""; }
+  function pageBiz(B) {
+    var P = PG, G = window.PAGE || {};
+    G.bot = INFO.bot || ""; G.mapLive = true;                 // на сайті — справжня карта Google
+    if (!P) return;
+    if (P.name) B.name = P.name;
+    if (P.phone) { B.phone = "+380" + P.phone; B.phoneTxt = "+380 " + P.phone.slice(0, 2) + " " + P.phone.slice(2, 5) + " " + P.phone.slice(5, 7) + " " + P.phone.slice(7); }
+    else { B.phone = ""; B.phoneTxt = ""; }
+    B.how = P.how || "";
+    ["sub", "city", "street", "about", "ctaT", "ig", "tg"].forEach(function (k) { G[k] = P[k] || ""; });
+    G.lead = P.lead || null;                                    // порожньо — ціни з прайсу
+    G.logo = P.logo === 1 ? 1 : (P.logo && P.logo.src ? P.logo : 0);
+    B.addr = [P.city, P.street].filter(Boolean).join(", ") || B.addr;
+  }
+  function pageAfter() {
+    var P = PG; if (!P) return;
+    window.FAQ = (P.faq || []).map(function (f) { return { q: f.q, a: f.a }; });
+    window.GAL = (P.gal || []).map(function (m) { return msrc(m, "m"); });
+    window.TPL_DEF = P.tpl || 1;
+  }
+  function pageVals(v) {
+    var P = PG, G = window.PAGE || {};
+    var ph = function (key, def) {
+      var m = P ? P[key] : null;
+      if (m === "none") return { on: false, src: "", set: "" };
+      if (m && m.src) return { on: true, src: msrc(m, "m"), set: mset(m) };
+      return { on: true, src: def, set: "" };
+    };
+    var h = ph("hero", "img/site/hero.webp"), d = ph("detail", "img/site/detail.webp");
+    var IC = window.__IMGCSS || {}, pos = function (k, base) { var p = P && P[k + "Pos"]; return p ? base.replace(/object-position:[^;]*/, "") + ";object-position:center " + p : base; };
+    v.heroSrc = h.src; v.heroSet = h.set; v.heroImgCss = h.on ? pos("hero", IC.hero || "") : (IC.hero || "") + ";visibility:hidden";
+    v.detailSrc = d.src; v.detailSet = d.set; v.detailImgCss = d.on ? pos("detail", IC.detail || "") : "display:none";
+    v.logoImgOn = !!(G.logo && G.logo.src); v.logoImg = v.logoImgOn ? msrc(G.logo, "s") : "";
+    v.hasLogo = G.logo === 1;
+    var lead = INFO.lead_min || 0;
+    v.leadRule = lead ? "Запис закривається за " + (lead % 60 ? lead + " хв" : (lead / 60 === 1 ? "годину" : lead / 60 + " " + (lead / 60 < 5 ? "години" : "годин"))) + " до початку." : "";
+    if (P) v.galLead = P.galSub || "";
+  }
   function TODAY_ISO() { return iso(new Date()); }
   function nextIso(k) { var d = new Date(); d.setDate(d.getDate() + k); return iso(d); }
 
@@ -97,7 +142,7 @@
       v.guest = false; v.authed = false;                 // кабінету клієнта поки немає
       v.recBox = "display:none";
       // питання — у боті (там є «Задати питання», відповідь приходить від майстрів)
-      if (v.go && INFO.bot) v.go.ask = function () { window.open("https://t.me/" + INFO.bot, "_blank", "noopener"); };                         // квитанції — лише коли є передоплата (поки в боті)
+      pageVals(v);                         // квитанції — лише коли є передоплата (поки в боті)
       v.recNo = BOOKED ? BOOKED.id : "";
       if (BOOKED && BOOKED.link) { v.tgLink = BOOKED.link; v.tgApp = BOOKED.link; }
       if (S.__err) v.phoneHint = S.__err;
@@ -148,7 +193,8 @@
   api("info").then(function (j) {
     if (j._code !== 200) { document.getElementById("app").innerHTML = "<p style='padding:40px;font-family:sans-serif'>Сторінку не знайдено.</p>"; return; }
     INFO = j;
-    return Promise.all([loadDay(TODAY_ISO()), loadDay(nextIso(1)), loadDay(nextIso(2))]).then(start);
+    return Promise.all([loadDay(TODAY_ISO()), loadDay(nextIso(1)), loadDay(nextIso(2)),
+                        api("page").then(function (p) { if (p._code === 200) PG = p.page || null; })]).then(start);
   }).catch(function () {
     document.getElementById("app").innerHTML = "<p style='padding:40px;font-family:sans-serif'>Немає звʼязку із сервером. Оновіть сторінку.</p>";
   });
