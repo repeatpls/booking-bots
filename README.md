@@ -176,3 +176,13 @@ Google Таблиця, сторінка розкладу з сертифікат
 
 *Full guide in [DOCS.md](DOCS.md): niche configuration, masters, deposits, Google
 Sheets, the schedule page with a certificate, and moving everything to a server.*
+
+---
+
+## Ліцензія · License
+
+Copyright (C) 2026 repeatpls. [GNU AGPL v3](LICENSE): код можна використовувати, змінювати й поширювати.
+Хто дає іншим користуватися зміненою версією через мережу, має відкрити їм її код.
+
+*Copyright (C) 2026 repeatpls. [GNU AGPL v3](LICENSE): you may use, change and share the code. If you let
+others use a modified version over a network, you must offer them its source.*
