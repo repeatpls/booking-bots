@@ -933,6 +933,8 @@ class Handler(BaseHTTPRequestHandler):
         if is_demo(name) and (me.get("_own") or me["role"] == "owner"):
             out["look"] = me["role"]
         out["gc"] = gcal.state(CLIENTS, name, cfg, me)
+        pub = kab.page_public(CLIENTS, name) or {}
+        out["skin"], out["skin0"] = staff.look(CLIENTS, name, cfg, me), {k: pub.get(k) for k in ("th", "acc", "rad", "fnt")}
         if me["role"] != "master":
             out["tg"] = tgbot.state(CLIENTS, name, cfg, me, now_of(cfg))
             conn = kab.rw(CLIENTS, name)
@@ -1191,6 +1193,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(400, {"error": str(e)})
             cfg = client_cfg(name)
             return self.reply(200, dict(got, tg=tgbot.state(CLIENTS, name, cfg, me, now_of(cfg))))
+        if rest[1] == "look":                           # вигляд кабінету — особистий
+            try:
+                staff.look_save(CLIENTS, name, cfg, me, body.get("look"), set(TH_ACC) | {"tsyr", "auto"})
+            except staff.No as e:
+                return self.reply(400, {"error": str(e)})
+            return self.reply(200, {"ok": True})
         if rest[1] == "gcal":
             try:
                 got = gcal.act(CLIENTS, name, cfg, me, body, now_of(cfg))
@@ -1517,7 +1525,7 @@ class Handler(BaseHTTPRequestHandler):
                 tel = biz_phone(name)
                 return self.reply(409, {"error": "На цей номер уже є %s. Щоб додати ще один, зателефонуйте нам%s."
                                         % (kab.rec_n(lim), ": " + tel if tel else "")})
-            who = kab.client_touch(kc, who, phone, source="site") or who
+            said, who = who, kab.client_touch(kc, who, phone, source="site") or who
             n = now_of(cfg)
             cost = slots.loyal_price(cfg, kc, price_for(cfg, sid, mid), phone, n.isoformat(timespec="minutes"))
             nt = n.isoformat(timespec="minutes")
@@ -1529,7 +1537,7 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             kc.close()
         claim = uuid.uuid4().hex[:16]
-        comment = (body.get("comment") or "").strip()[:500]
+        comment = kab.name_note(said, who, (body.get("comment") or "").strip()[:500])
         bid = add_booking(name, {
             "chat_id": 0, "username": "", "service": sv.get("name", ""),
             "slot": want[0], "name": who, "phone": phone, "comment": comment,

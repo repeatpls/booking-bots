@@ -54,8 +54,8 @@ def ensure(conn):
         id TEXT PRIMARY KEY, name TEXT, email TEXT DEFAULT '', phone TEXT DEFAULT '', sex TEXT DEFAULT 'ч',
         role TEXT, created REAL, inv_at REAL DEFAULT 0, seen_at REAL DEFAULT 0, gone REAL DEFAULT 0)""")
     have = {r[1] for r in conn.execute("PRAGMA table_info(staff)")}
-    for c, decl in (("tg_chat", "INTEGER DEFAULT 0"), ("tg_name", "TEXT DEFAULT ''"), ("tg_code", "TEXT DEFAULT ''"), ("ntf", "TEXT DEFAULT ''")):
-        if c not in have:                     # особисті сповіщення: чат із ботом, одноразовий код, що вимкнено
+    for c, decl in (("tg_chat", "INTEGER DEFAULT 0"), ("tg_name", "TEXT DEFAULT ''"), ("tg_code", "TEXT DEFAULT ''"), ("ntf", "TEXT DEFAULT ''"), ("look", "TEXT DEFAULT ''")):
+        if c not in have:                     # особисті сповіщення: чат із ботом, одноразовий код, що вимкнено; look — вигляд кабінету
             conn.execute("ALTER TABLE staff ADD COLUMN %s %s" % (c, decl))
     conn.execute("""CREATE TABLE IF NOT EXISTS staff_inv(
         h TEXT PRIMARY KEY, staff TEXT, created REAL, used INTEGER DEFAULT 0)""")
@@ -89,6 +89,16 @@ def pkey(phone):
     """Ключ клієнта — останні 9 цифр номера (067…, +38067…, 38067… — одна людина)."""
     d = re.sub(r"\D", "", str(phone or ""))
     return d[-9:] if len(d) >= 9 else ""
+
+
+def name_note(said, base, comment="", strict=False):
+    """Відомий номер, але клієнт назвався інакше: імʼя лишаємо з картки, а його слова дописуємо в коментар.
+    Без strict «Петро» для «Петро Коваль» — те саме імʼя."""
+    words = lambda s: re.findall(r"[^\W\d_]+", str(s or "").lower())
+    a, b = words(said), words(base)
+    if not a or not b or (a == b if strict else set(a) <= set(b)):
+        return comment or ""
+    return "\n".join(x for x in ((comment or "").strip(), "Клієнт вказав імʼя: %s" % str(said).strip()[:80]) if x)
 
 
 def client_touch(conn, name, phone, username="", chat_id=0, source="", when="", tg_name=""):

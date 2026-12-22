@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Кабінет закладу</title>
+<meta name="theme-color" content="#0E1512">
+<script>try{var b=localStorage.getItem("zk_bg_"+location.pathname.split("/")[1]);if(/^#[0-9A-F]{6}$/i.test(b)){document.documentElement.style.background=b;document.querySelector("meta[name=theme-color]").content=b;document.write("<style>html body{background:"+b+"}</style>")}}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
@@ -392,6 +394,8 @@ a{color:var(--accT,#C8A24A)}a:hover{color:var(--acc2T,#E0BC63)}
 .tgcard .tgfound{max-width:none}.tgcard .tgsteps{margin-top:12px}.tgrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:stretch}.tgrow .tgpre{flex:1 1 300px;min-width:0;max-width:560px;height:40px;box-sizing:border-box}.tgrow .kbtn,.tgrow .abtn{height:40px;margin:0;box-sizing:border-box;text-decoration:none}.tgrow .off{opacity:.45;pointer-events:none}.tgrow .bad{color:var(--bad,#D98A7A);border-color:var(--bad,#D98A7A)}.tgask{margin-top:12px;padding:12px 14px;border:1px solid var(--bad,#D98A7A);border-radius:calc(10px * var(--rk,1));font-size:13px;line-height:1.5}
 
 /*stage33*/ .gcbox{margin-top:14px;background:var(--card,#131C18);border-radius:calc(12px * var(--rk,1));padding:calc(13px * var(--dk,1))}.gch{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}.gch>.gct{flex:1 1 240px;min-width:0}.gct b{font-size:14px;font-weight:600;overflow-wrap:anywhere}.gct small{display:block;color:var(--dim,#9AAAA1);font-size:12px;line-height:1.5;margin-top:3px}.gch .kbtn,.gch .abtn{margin:0}.gch .bad{color:var(--bad,#D98A7A)}.gcad{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;vertical-align:middle}.gcad code{font:inherit;font-weight:600;overflow-wrap:anywhere}.gcad .kbtn{height:26px;padding:0 9px;font-size:12px;margin:0}.gcsteps{margin:12px 0 0;padding-left:20px;font-size:14px;line-height:1.7}.gcsteps a{color:var(--accT,#C8A24A)}.gcrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.gcrow input{flex:1 1 220px;max-width:380px;min-width:0;height:36px;box-sizing:border-box;padding:0 12px;border:1px solid var(--line3,#33433B);border-radius:calc(9px * var(--rk,1));background:var(--bg2,#0E1512);color:var(--ink,#E8E3D8);font:inherit;font-size:14px}.gcrow input.cd{flex:0 0 110px;text-align:center;letter-spacing:.2em}.gcrow .kbtn,.gcrow .abtn{height:36px;margin:0}.gcrow .off{opacity:.45;pointer-events:none}.gctog{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:14px}.gctog small{display:block;color:var(--dim,#9AAAA1);font-size:12px;margin-top:2px}.introw.soon{opacity:.5;pointer-events:none}.gcin{padding-bottom:12px;border-bottom:1px solid var(--line2,#1C2621)}
+
+/*stage34*/ .looksplit{grid-template-columns:minmax(0,1fr) minmax(320px,400px)}.themes>div{min-width:0}@media (min-width:1000px){.looksplit>div:last-child{position:sticky;top:14px}}
 
 
 /* на сайті: без макета браузера */
@@ -3612,6 +3616,7 @@ var LASTPAY = null;                 // щоб не писати в сховищ�
 // вигляд кабінету особистий: у кожного працівника свій
 var DEFLOOK = { th: "tsyr", acc: "#1E3D31", rad: 2, fnt: "'Commissioner',system-ui,sans-serif", dense: "norm" };
 function LOOKGET() {
+  if (window.__A && __A.live) return null;      // на сервері вигляд зберігається за працівником, а не в браузері
   try { return JSON.parse(window.localStorage.getItem(LOOKKEY) || "null"); }
   catch (e) { return null; }
 }
@@ -3624,6 +3629,21 @@ function LOOKPUT(patch) {
     window.localStorage.setItem(LOOKKEY, JSON.stringify(o));
   } catch (e) {}
   return t;
+}
+// вигляд, який людина бачить зараз: її вибір, а поки не вибирала — кольори сторінки закладу
+function LOOKBASE(S) {
+  var P = S.pub || S.skin0;
+  return P && P.th ? { th: P.th, acc: P.acc || "", rad: P.rad === undefined || P.rad === null ? 2 : P.rad, fnt: P.fnt || DEFLOOK.fnt, dense: "norm" } : DEFLOOK;
+}
+function LOOKNOW(S) {
+  var L = S.look || LOOKBASE(S), o = { th: L.th, acc: L.acc, rad: L.rad, fnt: L.fnt || DEFLOOK.fnt, dense: L.dense || "norm", auto: L.th === "auto" };
+  if (o.auto) {                          // «Як на пристрої»: світла чи темна пара; сторінка закладу — одна з них
+    var b = LOOKBASE(S).th, bt = THEMES.filter(function (t) { return t.id === b; })[0] || THEMES[0];
+    var night = false; try { night = window.matchMedia("(prefers-color-scheme: dark)").matches; } catch (e) {}
+    o.th = !!bt.dark === night ? bt.id : night ? "lis" : "papir";
+  }
+  o.acc = o.acc || (THEMES.filter(function (t) { return t.id === o.th; })[0] || THEMES[0]).acc;
+  return o;
 }
 // зберігає вигляд кабінету за конкретним працівником
 function LOOKMY(o) {
@@ -3707,7 +3727,7 @@ function SKIN(thId, acc, rad, fnt, dense) {
   p.bad = FIT(p.bad, fon.concat([p.badbg]), 3.6);
   var s = "", k;
   for (k in p) s += "--" + k + ":" + p[k] + ";";
-  s += "--rk:" + (rad >= 100 ? 2.4 : Math.round(rad / 12 * 100) / 100) + ";";
+  s += "--rk:" + (rad >= 100 ? (dense === "tight" ? 1.5 : 1.9) : Math.round(rad / 12 * 100) / 100) + ";";
   s += "--dk:" + (dense === "tight" ? 0.72 : 1) + ";";
   s += "--fnt:" + fnt + ";font-family:var(--fnt);color:var(--ink);";
   s += "color-scheme:" + (d ? "dark" : "light") + ";";
@@ -4254,7 +4274,7 @@ class Component extends DCLogic {
     var DEV = { phone: [390, "390 px — телефон"], tab: [834, "834 px — планшет"],
                 pc: [1200, "1200 px — ПК"] };
     var dv = DEV[S.dev] || DEV.pc;
-    var MYLOOK = S.look || DEFLOOK;
+    var MYLOOK = LOOKNOW(S);
     v.winCss = SKIN(MYLOOK.th, MYLOOK.acc, MYLOOK.rad, MYLOOK.fnt, MYLOOK.dense)
       + "width:" + dv[0] + "px;flex:none;border:1px solid var(--line,#26332C);"
       + "border-radius:calc(16px * var(--rk,1));overflow:hidden;background:var(--bg2,#0E1512)";
@@ -7699,7 +7719,7 @@ class Component extends DCLogic {
     v.kCancel = function () { me.setState({ s: "kli", nf: {}, dd: null, msg: "" }); };
 
     // ═══════════ ВИГЛЯД КАБІНЕТУ — особистий, у кожного свій ═══════════
-    var MY = S.look || DEFLOOK;
+    var MY = LOOKNOW(S), LK = window.__A && __A.live ? __A : null;
     var uth = MY.th;
     var UTH = THEMES.filter(function (t) { return t.id === uth; })[0] || THEMES[0];
     var uacc = MY.acc || UTH.acc;
@@ -7707,13 +7727,13 @@ class Component extends DCLogic {
     var urad = MY.rad, ufnt = MY.fnt, udense = MY.dense;
     // будь-який вибір застосовується одразу і зберігається за цією людиною
     var setLook = function (patch, msg) {
-      var o = { th: uth, acc: uacc, rad: urad, fnt: ufnt, dense: udense }, k;
+      var o = { th: MY.auto ? "auto" : uth, acc: MY.auto ? (S.look || {}).acc || "" : uacc, rad: urad, fnt: ufnt, dense: udense }, k;
       for (k in patch) o[k] = patch[k];
-      me.setState({ look: o, lookT: LOOKMY(o), msg: msg || "" });
+      if (LK) { LK.lookSave(o); me.setState({ look: o, msg: msg || "" }); } else me.setState({ look: o, lookT: LOOKMY(o), msg: msg || "" });
     };
     var ring2 = "outline:2px solid var(--acc,#C8A24A);outline-offset:2px;";
     v.uThemes = THEMES.map(function (t) {
-      var on = t.id === uth;
+      var on = t.id === uth && !MY.auto;
       return { n: t.n, kind: t.dark ? "темна" : "світла",
         css: "border-radius:calc(12px * var(--rk,1));padding:10px;cursor:pointer;background:" + t.bg
           + ";border:1px solid " + (on ? "var(--acc,#C8A24A)" : "var(--line,#26332C)") + ";" + (on ? ring2 : ""),
@@ -7727,6 +7747,16 @@ class Component extends DCLogic {
           return function () { setLook({ th: q, acc: qa }, "Тема «" + nm + "» — ваш кабінет оновлено."); };
         })(t.id, t.acc, t.n) };
     });
+    v.uThemes.unshift((function () {
+      var on = MY.auto, L = THEMES.filter(function (t) { return t.id === "papir"; })[0], D = THEMES.filter(function (t) { return t.id === "lis"; })[0];
+      var dot = function (c, b) { return "width:14px;height:14px;box-sizing:border-box;border-radius:calc(7px * var(--rk,1));background:" + c + ";border:1px solid " + b; };
+      return { n: "Як на пристрої", kind: "вдень світла, вночі темна",
+        css: "border-radius:calc(12px * var(--rk,1));padding:10px;cursor:pointer;grid-column:span 2;background:linear-gradient(100deg," + L.bg + " 0 62%," + D.bg + " 62% 100%);border:1px solid "
+          + (on ? "var(--acc,#C8A24A)" : "var(--line,#26332C)") + ";" + (on ? ring2 : ""),
+        nCss: "font-size:13px;font-weight:600;color:" + L.ink, kCss: "font-size:11px;max-width:58%;color:" + L.dim,
+        dot1: dot(L.acc, L.acc), dot2: dot(L.card, L.dim), dot3: dot(D.bg, D.bg),
+        pick: function () { setLook({ th: "auto", acc: "" }, "Кабінет світлий чи темний — як ваш телефон або компʼютер."); } };
+    })());
     v.uAccChips = ACCENTS.map(function (c) {
       return { css: "width:30px;height:30px;border-radius:calc(15px * var(--rk,1));cursor:pointer;background:" + c
           + ";" + (c.toLowerCase() === uacc.toLowerCase() ? ring2 : "border:1px solid var(--line,#26332C)"),
@@ -7746,7 +7776,7 @@ class Component extends DCLogic {
     v.uRadChips = RADII.map(function (r) {
       return { n: r[0],
         css: "padding:6px calc(14px * var(--dk,1));font-size:13px;cursor:pointer;border-radius:" + r[1] + "px;"
-          + (r[1] === urad ? "background:var(--acc,#C8A24A);color:var(--onacc,#101914);font-weight:600"
+          + (r[1] === urad || (r[1] === 4 && urad < 4) ? "background:var(--acc,#C8A24A);color:var(--onacc,#101914);font-weight:600"
                            : "border:1px solid var(--line,#26332C);color:var(--dim,#9AAAA1)"),
         pick: (function (q) { return function () { setLook({ rad: q }); }; })(r[1]) };
     });
@@ -7771,7 +7801,7 @@ class Component extends DCLogic {
     var upad = udense === "tight" ? 7 : 11;
     v.uPvWrap = SKIN(uth, uacc, urad, ufnt, udense)
       + "border-radius:calc(14px * var(--rk,1));overflow:hidden;border:1px solid var(--line,#26332C);background:"
-      + UTH.bg + ";font-family:" + ufnt;
+      + UTH.bg + ";font-family:" + ufnt + ";";
     v.uPvHead = "display:flex;align-items:center;gap:8px;padding:10px calc(12px * var(--dk,1));background:"
       + UTH.card + ";border-bottom:1px solid " + UTH.dim + "33";
     v.uPvLogo = "width:24px;height:24px;border-radius:" + Math.min(urad, 12) + "px;background:"
@@ -7794,18 +7824,17 @@ class Component extends DCLogic {
     v.uPvBtn = "margin-top:" + upad + "px;border-radius:" + urad + "px;padding:"
       + (upad - 2) + "px;text-align:center;font-size:12px;font-weight:600;background:"
       + uacc + ";color:" + uOn;
-    var isDef = uth === DEFLOOK.th && uacc === (THEMES[0].acc) && urad === DEFLOOK.rad
-      && ufnt === DEFLOOK.fnt && udense === DEFLOOK.dense;
-    v.uDirtyTxt = "Зміни застосовуються одразу і зберігаються за вами — "
-      + "наступного разу кабінет відкриється таким.";
+    var isDef = !S.look;
+    v.uDirtyTxt = "Зміни застосовуються одразу й діють на всіх ваших пристроях."
+      + (isDef ? " Зараз кабінет у кольорах сторінки закладу." : "");
     v.uDirtyCss = "font-size:12px;margin-top:10px;color:var(--dim,#9AAAA1);line-height:1.5";
     v.uResetCss = isDef
       ? "border-radius:calc(10px * var(--rk,1));padding:7px calc(16px * var(--dk,1));font-size:13px;font-weight:600;"
         + "border:1px solid var(--line,#1F2A24);color:var(--dim2,#44544B)"
       : v.cssGhostSm;
     v.uReset = isDef ? function () {} : function () {
-      me.setState({ look: DEFLOOK, lookT: LOOKMY(DEFLOOK),
-        msg: "Повернули стандартний вигляд." });
+      if (LK) { LK.lookSave(null); me.setState({ look: null, msg: "Повернули кольори сторінки закладу." }); }
+      else me.setState({ look: null, lookT: LOOKMY(null), msg: "Повернули кольори сторінки закладу." });
     };
     v.uiFoot = "Це ваш особистий вигляд кабінету: інші працівники бачать свій і ви їм нічого не міняєте. "
       + (ROLE === "master"
@@ -8271,7 +8300,7 @@ class Component extends DCLogic {
   var BASE = location.pathname.replace(/\/?$/, "/");            // /<заклад>/kabinet/
   var NAME = BASE.split("/")[1];
   var INFO = null, ROWS = [], COMP = null, PAGE0 = null;
-  var LIVE = { zap: 1, kli: 1, nov: 1, nk: 1, stor: 1, port: 1, may: 1, team: 1, inv: 1, invd: 1, nal: 1, ntf: 1, stat: 1 };                            // що вже працює по-справжньому
+  var LIVE = { zap: 1, kli: 1, nov: 1, nk: 1, stor: 1, port: 1, may: 1, team: 1, inv: 1, invd: 1, nal: 1, ntf: 1, stat: 1, ui: 1 };                            // що вже працює по-справжньому
   var MON = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
   var DAYS = ["Понеділок", "Вівторок", "Середа", "Четвер", "Пʼятниця", "Субота", "Неділя"];
   function api(p, body) {
@@ -9359,6 +9388,26 @@ class Component extends DCLogic {
   };
   A.priceAct = function (id, n) { STC = {}; act1("price", { id: id, price: n }, "Суму візиту змінено. Статистика рахує вже нову."); };
 
+  // ─── «Вигляд кабінету»: зберігається за працівником; колір фону памʼятає й браузер, щоб сторінка не блимала ───
+  var LK_T = null;
+  A.lookSave = function (o) {
+    clearTimeout(LK_T);
+    LK_T = setTimeout(function () {
+      api("look", { look: o }).then(function (j) { if (j._code !== 200) COMP.setState({ msg: j.error || "Не вдалося зберегти вигляд." }); })
+        .catch(function () { COMP.setState({ msg: "Немає звʼязку із сервером: вигляд не збережено." }); });
+    }, 350);
+  };
+  var BG0 = "";
+  function paint(css) {                                           // фон усієї сторінки й смуга браузера на телефоні
+    var bg = (String(css).match(/--bg:(#[0-9A-Fa-f]{6})/) || [])[1]; if (!bg || bg === BG0) return;
+    BG0 = bg;
+    document.documentElement.style.background = document.body.style.background = bg;
+    document.documentElement.style.colorScheme = /color-scheme:dark/.test(css) ? "dark" : "light";
+    var m = document.querySelector("meta[name=theme-color]"); if (m) m.content = bg;
+    try { localStorage.setItem("zk_bg_" + NAME, bg); } catch (e) {}
+  }
+  try { window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () { if (COMP) COMP.forceUpdate(); }); } catch (e) {}
+
   // ─── «Google Календар» ───
   A.gc = function () { return INFO.gc; };
   A.gcDo = function (k, what, extra, set) {
@@ -9497,6 +9546,7 @@ class Component extends DCLogic {
       var v = orig(), S = comp.state;
       // вікно кабінету на всю сторінку замість макета пристрою
       v.winCss = String(v.winCss || "").replace(/width:\d+px;flex:none;border:1px solid[^;]*;border-radius:[^;]*;/, "width:100%;min-height:100vh;border:0;border-radius:0;");
+      paint(v.winCss);
       v.bodyCss = "display:flex;min-height:calc(100vh - 64px)";
       A.worksVals(v, S);
       (v.mList || []).forEach(function (m) {              // справжні мініатюри робіт у картці майстра
@@ -9578,6 +9628,7 @@ class Component extends DCLogic {
     function dev() { var w = window.innerWidth; return w >= 1000 ? "pc" : w >= 620 ? "tab" : "phone"; }
     comp.state.dev = dev();
     comp.state.hl = false;
+    comp.state.look = INFO.skin || null; comp.state.skin0 = INFO.skin0;
     window.addEventListener("resize", function () { var d = dev(); if (d !== comp.state.dev) comp.setState({ dev: d }); });
     wrap(comp);
     if (PAGE0) applyPage(PAGE0, comp);

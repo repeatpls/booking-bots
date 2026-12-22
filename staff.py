@@ -10,6 +10,7 @@
 import hashlib
 import hmac
 import html
+import json
 import os
 import re
 import secrets
@@ -537,6 +538,37 @@ def code_check(here, clients, email, code, ip, cfg_of):
     if not out:
         raise No("Цю пошту більше не додано в жоден кабінет.")
     return out
+
+
+# ─── особистий вигляд кабінету ───
+FNT = re.compile(r"^[A-Za-z0-9 ,'_-]{3,60}$")
+
+
+def look(clients, name, cfg, me):
+    """Що людина вибрала; None — як сторінка закладу."""
+    conn = _rw(clients, name)
+    try:
+        return json.loads((get(conn, cfg, me["id"]) or {}).get("look") or "null")
+    except ValueError:
+        return None
+    finally:
+        conn.close()
+
+
+def look_save(clients, name, cfg, me, d, themes):
+    if d is not None:
+        ok = isinstance(d, dict) and d.get("th") in themes and re.match(r"^(#[0-9A-Fa-f]{6})?$", str(d.get("acc") or "")) \
+            and isinstance(d.get("rad"), int) and 0 <= d["rad"] <= 999 and FNT.match(str(d.get("fnt") or "")) and d.get("dense") in ("norm", "tight")
+        if not ok:
+            raise No("Такого вигляду немає.")
+        d = {k: d.get(k) or ("" if k == "acc" else 0) for k in ("th", "acc", "rad", "fnt", "dense")}
+    conn = _rw(clients, name)
+    try:
+        p = get(conn, cfg, me["id"], make=True)
+        conn.execute("UPDATE staff SET look=? WHERE id=?", (json.dumps(d) if d else "", p["id"]))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 # ─── особисті сповіщення в Telegram: кожен працівник підключає свій чат сам ───

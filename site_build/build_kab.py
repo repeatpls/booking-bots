@@ -162,6 +162,8 @@ html = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Кабінет закладу</title>
+<meta name="theme-color" content="#0E1512">
+<script>try{var b=localStorage.getItem("zk_bg_"+location.pathname.split("/")[1]);if(/^#[0-9A-F]{6}$/i.test(b)){document.documentElement.style.background=b;document.querySelector("meta[name=theme-color]").content=b;document.write("<style>html body{background:"+b+"}</style>")}}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">

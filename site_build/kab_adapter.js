@@ -7,7 +7,7 @@
   var BASE = location.pathname.replace(/\/?$/, "/");            // /<заклад>/kabinet/
   var NAME = BASE.split("/")[1];
   var INFO = null, ROWS = [], COMP = null, PAGE0 = null;
-  var LIVE = { zap: 1, kli: 1, nov: 1, nk: 1, stor: 1, port: 1, may: 1, team: 1, inv: 1, invd: 1, nal: 1, ntf: 1, stat: 1 };                            // що вже працює по-справжньому
+  var LIVE = { zap: 1, kli: 1, nov: 1, nk: 1, stor: 1, port: 1, may: 1, team: 1, inv: 1, invd: 1, nal: 1, ntf: 1, stat: 1, ui: 1 };                            // що вже працює по-справжньому
   var MON = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
   var DAYS = ["Понеділок", "Вівторок", "Середа", "Четвер", "Пʼятниця", "Субота", "Неділя"];
   function api(p, body) {
@@ -1095,6 +1095,26 @@
   };
   A.priceAct = function (id, n) { STC = {}; act1("price", { id: id, price: n }, "Суму візиту змінено. Статистика рахує вже нову."); };
 
+  // ─── «Вигляд кабінету»: зберігається за працівником; колір фону памʼятає й браузер, щоб сторінка не блимала ───
+  var LK_T = null;
+  A.lookSave = function (o) {
+    clearTimeout(LK_T);
+    LK_T = setTimeout(function () {
+      api("look", { look: o }).then(function (j) { if (j._code !== 200) COMP.setState({ msg: j.error || "Не вдалося зберегти вигляд." }); })
+        .catch(function () { COMP.setState({ msg: "Немає звʼязку із сервером: вигляд не збережено." }); });
+    }, 350);
+  };
+  var BG0 = "";
+  function paint(css) {                                           // фон усієї сторінки й смуга браузера на телефоні
+    var bg = (String(css).match(/--bg:(#[0-9A-Fa-f]{6})/) || [])[1]; if (!bg || bg === BG0) return;
+    BG0 = bg;
+    document.documentElement.style.background = document.body.style.background = bg;
+    document.documentElement.style.colorScheme = /color-scheme:dark/.test(css) ? "dark" : "light";
+    var m = document.querySelector("meta[name=theme-color]"); if (m) m.content = bg;
+    try { localStorage.setItem("zk_bg_" + NAME, bg); } catch (e) {}
+  }
+  try { window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () { if (COMP) COMP.forceUpdate(); }); } catch (e) {}
+
   // ─── «Google Календар» ───
   A.gc = function () { return INFO.gc; };
   A.gcDo = function (k, what, extra, set) {
@@ -1233,6 +1253,7 @@
       var v = orig(), S = comp.state;
       // вікно кабінету на всю сторінку замість макета пристрою
       v.winCss = String(v.winCss || "").replace(/width:\d+px;flex:none;border:1px solid[^;]*;border-radius:[^;]*;/, "width:100%;min-height:100vh;border:0;border-radius:0;");
+      paint(v.winCss);
       v.bodyCss = "display:flex;min-height:calc(100vh - 64px)";
       A.worksVals(v, S);
       (v.mList || []).forEach(function (m) {              // справжні мініатюри робіт у картці майстра
@@ -1314,6 +1335,7 @@
     function dev() { var w = window.innerWidth; return w >= 1000 ? "pc" : w >= 620 ? "tab" : "phone"; }
     comp.state.dev = dev();
     comp.state.hl = false;
+    comp.state.look = INFO.skin || null; comp.state.skin0 = INFO.skin0;
     window.addEventListener("resize", function () { var d = dev(); if (d !== comp.state.dev) comp.setState({ dev: d }); });
     wrap(comp);
     if (PAGE0) applyPage(PAGE0, comp);

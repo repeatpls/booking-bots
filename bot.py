@@ -857,6 +857,7 @@ def save_booking(d, chat_id, username, tg_name=""):
                                     "bot", now().isoformat(timespec="seconds"),
                                     tg_name if mine else "")
             if base:
+                d["comment"] = kab.name_note(d.get("name"), base, d.get("comment"), d.get("for") == "self")
                 d["name"] = base
         cur = conn.execute(
             "INSERT INTO bookings(chat_id, username, service, slot, name, phone,"
@@ -2186,11 +2187,11 @@ def announce_tick():
             note.append("Ціна: %s" % r["price"] + (" замість %s (знижка %d%%)" % (r["price_full"], r["discount"])
                                                    if r["discount"] and r["price_full"] else ""))
         note += [pretty_slot(r["slot"] or ""),
-                 "%s · %s" % (r["name"], r["phone"])]
+                 "%s · %s" % (esc_html(r["name"] or ""), esc_html(r["phone"] or ""))]
         if r["username"]:
             note.append("@%s" % r["username"])
         if r["comment"]:
-            note.append(r["comment"])
+            note.append(esc_html(r["comment"]))
         if (r["deposit"] or 0) > 0 and not r["paid"] and r["pay_till"]:
             note.append("Передоплата %s — чекаємо до %s" % (money(r["deposit"]), pretty_slot(r["pay_till"])))
         if who == "сайт":
@@ -2631,6 +2632,8 @@ def confirm(chat_id, d, username, tg_name=""):
     note += [pretty_slot(d.get("slot", "")),
              "%s · %s" % (d.get("name"), d.get("phone")),
              "@%s" % (username or "без username")]
+    if d.get("comment"):
+        note.append(esc_html(d["comment"]))
     if d.get("for") == "other":
         note.append("<i>Записав %s</i>" % ("@" + username if username
                                            else "клієнт із бази"))
