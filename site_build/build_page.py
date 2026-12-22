@@ -27,6 +27,7 @@ def img(s):
     return s
 markup, script = img(markup), img(script)
 # таблиці: парсер HTML виносить <sc-for> з <tbody>, тож у шаблоні вони під іменем x-*
+markup = re.sub(r"(<img\b[^>]*>)", r"\1</img>", markup)      # інакше все, що після значка, стає його вмістом і не видно
 for tg in ("table", "thead", "tbody", "tr", "td", "th", "img"):
     markup = re.sub(r"<(/?)%s\b" % tg, r"<\1x-%s" % tg, markup)
 if ADAPTER:
@@ -38,7 +39,7 @@ if ADAPTER:
         script = script.replace(a, b)
     markup = markup.replace("Запис №148.", "Запис №{{recNo}}.")
     markup = markup.replace("З акаунтом ваші записи й історія зберігаються, а наступного разу досить двох дотиків.",
-                            "Натисніть кнопку — бот надішле нагадування перед візитом, а запис можна буде перенести чи скасувати.")
+                            "{{remLead}}")
     css += "\n/* на сайті поки без кабінету клієнта й листів */\n.cnfnext .nxt2,.mailrem{display:none !important}\n"
     # фото з кабінету: три розміри, браузер бере потрібний
     n = 0; BASECSS = {}
@@ -60,6 +61,8 @@ runtime = open(__file__.replace("build_page.py", "runtime.js"), encoding="utf-8"
 adapter = open(ADAPTER, encoding="utf-8").read() if ADAPTER else ""
 if ADAPTER:
     adapter = "window.__IMGCSS = %s;\n" % json.dumps(BASECSS) + adapter
+FIXEL = "".join("@font-face{font-family:'Fixel Text';font-weight:%d;font-display:swap;src:url(https://cdn.jsdelivr.net/gh/MacPaw/Fixel@514fd02ea7d70668ed3dd09fb2674ba6f70d61ee/fonts/webfonts/FixelText-%s.woff2) format('woff2')}" % (w, n)
+                for w, n in ((400, "Regular"), (500, "Medium"), (600, "SemiBold"), (700, "Bold")))
 html = """<!doctype html>
 <html lang="uk">
 <head>
@@ -71,7 +74,14 @@ html = """<!doctype html>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <style>
 %s
+%s
 html,body{margin:0;min-height:100%%}
+/* смуга прокрутки завжди має місце — сторінка не зсувається, коли вона зʼявляється чи зникає */
+html{overflow-y:scroll;scrollbar-gutter:stable}
+.galg img{cursor:pointer}
+/* обкладинка «Без обкладинки» */
+.vp.home.nocov>.t-hero{display:none !important}
+.vp.home.nocov>.herocard{margin-top:0 !important;max-width:none !important;flex:1 1 auto !important;padding-left:0}
 #app>.frame{width:100%%;min-height:100vh}
 </style>
 </head>
@@ -83,6 +93,6 @@ html,body{margin:0;min-height:100%%}
 <script>%s</script>
 </body>
 </html>
-""" % (css, markup, runtime, script, adapter)
+""" % (FIXEL, css, markup, runtime, script, adapter)
 open(OUT, "w", encoding="utf-8").write(html)
 print("ok", len(html))

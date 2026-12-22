@@ -21,3 +21,12 @@ __pycache__/
 *.pyc
 .venv/
 .DS_Store
+
+# --- ключі сервера ---
+google.json
+bot.json
+mail.json
+google*.json
+bot_move
+bot_beat
+*.pem

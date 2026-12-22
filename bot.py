@@ -16,7 +16,6 @@
 
 import calendar
 import json
-import math
 import os
 import re
 import http.client
@@ -25,6 +24,7 @@ import sqlite3
 import ssl
 from contextlib import contextmanager
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -35,6 +35,7 @@ import urllib.request
 from datetime import datetime, timedelta
 
 import slots                     # спільні правила розкладу: бот і сторінка
+import tgbot                     # ключ бота закладу і його стан
 
 try:
     from zoneinfo import ZoneInfo
@@ -71,16 +72,18 @@ def load_config():
         sys.exit("Нема config.json у теці %s" % HERE)
     with open(CONFIG_PATH, encoding="utf-8") as f:
         cfg = json.load(f)
-    cfg["token"] = os.environ.get("BOT_TOKEN") or cfg.get("token", "")
-    if not cfg["token"] or cfg["token"].startswith("ВСТАВТЕ"):
-        sys.exit("У config.json не вказано token. Візьміть його у @BotFather.")
+    first = cfg.get("token", "")
+    cfg["token"] = os.environ.get("BOT_TOKEN") or tgbot.token(os.path.dirname(HERE), os.path.basename(HERE), cfg)
+    if tgbot.bot_id(first) != tgbot.bot_id(cfg["token"]):
+        cfg["miniapp_link"] = ""             # пряме посилання на застосунок належить старому боту
     if not cfg.get("admin_ids"):
         print("! У config.json порожній admin_ids — заявки нікому надсилати.\n"
               "  Напишіть боту /id, він підкаже ваш номер.", file=sys.stderr)
     return cfg
 
 
-CFG = load_config()
+CFG = slots.LiveCfg(load_config())   # послуги й майстри — завжди свіжі з кабінету
+CFG["_db"] = DB_PATH      # графік майстрів із «Моє портфоліо» в кабінеті (slots.week_of)
 
 
 def tz():
@@ -123,7 +126,7 @@ def masters():
 
 
 def has_masters():
-    return bool(masters())
+    return bool(masters() or CFG.get("_off"))
 
 
 def master_by_id(mid):
@@ -141,11 +144,11 @@ def master_services(m):
 
 def master_does(m, sid):
     ms = master_services(m)
-    return sid in ms if ms else True
+    return sid in ms if ms or m.get("_own") else True
 
 
 def masters_for_service(sid):
-    return [m for m in masters() if master_does(m, sid)]
+    return [m for m in masters() if master_does(m, sid) and not slots.hidden(CFG, m)]
 
 
 def price_of(sid, m=None):
@@ -167,8 +170,8 @@ def offered_services():
     return out
 
 
-def duration_of(sid):
-    return slots.duration_of(CFG, sid)
+def duration_of(sid, m=None):
+    return slots.duration_of(CFG, sid, m)
 
 
 def setting(key, default=None):
@@ -231,26 +234,59 @@ def thread_copies(tkey):
     return [(r["chat_id"], r["message_id"], r["text"]) for r in rows]
 
 
+_LINKS = (0.0, [])
+
+
+def staff_links():
+    """Працівники, які підключили особисті сповіщення (кабінет → «Сповіщення»). Кеш на 2 секунди."""
+    global _LINKS
+    if time.time() - _LINKS[0] > 2:
+        try:
+            with db() as conn:
+                rows = [dict(r) for r in conn.execute(
+                    "SELECT id, name, role, tg_chat, ntf FROM staff WHERE gone=0 AND tg_chat>0")]
+        except sqlite3.OperationalError:
+            rows = []                 # кабінетом ще не користувались
+        _LINKS = (time.time(), rows)
+    return _LINKS[1]
+
+
 def team_chats():
-    """Кому слати новини: групі, якщо вона є, і особисто адмінам."""
+    """Хто керує закладом: група, адміни з налаштувань, власник і адміністратори з кабінету."""
     gid = group_id()
     out = [gid] if gid else []
-    for a in CFG.get("admin_ids", []):
-        if a != gid:
+    for a in list(CFG.get("admin_ids", [])) + [s["tg_chat"] for s in staff_links() if s["role"] != "master"]:
+        if a not in out:
             out.append(a)
     return out
 
 
-def notify(text, keyboard=None, client_chat=None, booking_id=None):
-    """Одна точка, з якої команда дізнається про все.
+MINE = ("new", "cancel", "move")             # про що майстер дізнається зі своїх записів
 
-    Раніше кожна новина розсилалась адмінам окремим шматком коду.
-    Тепер і група, і адміни отримують однаково, а повідомлення в групі
-    прив'язується до клієнта — щоб на нього можна було відповісти.
+
+def team_for(kind="", row=None, by=""):
+    """Кому саме йде ця новина. Група отримує все; людина — те, що не вимкнула; майстер — лише про свої записи."""
+    who_by, person = str(by or "").replace("\u00a0", " ").strip().lower(), {}
+    for s in staff_links():
+        ok = kind not in (s["ntf"] or "").split() and (
+            s["role"] != "master" or (kind in MINE and row is not None and row["master_id"] == s["id"]))
+        if who_by and who_by == (s["name"] or "").replace("\u00a0", " ").strip().lower():
+            ok = False                       # зробив сам — нагадувати про це не треба
+        person[s["tg_chat"]] = person.get(s["tg_chat"], False) or ok
+    gid = group_id()
+    out = [gid] if gid else []
+    out += [a for a in CFG.get("admin_ids", []) if a not in out and person.get(a, True)]
+    return out + [c for c, ok in person.items() if ok and c not in out]
+
+
+def notify(text, keyboard=None, client_chat=None, booking_id=None, kind="", row=None, by=""):
+    """Одна точка, з якої команда дізнається про все: і група, і кожен особисто (за його налаштуваннями).
+
+    Повідомлення привʼязується до клієнта — щоб на нього можна було відповісти.
     """
     sent = []
     tkey = new_tkey() if client_chat else None
-    for target in team_chats():
+    for target in team_for(kind, row, by):
         res = send(target, text, keyboard)
         if isinstance(res, dict) and res.get("message_id"):
             sent.append((target, res["message_id"]))
@@ -285,7 +321,21 @@ def close_pay_buttons(bid, text):
 
 
 def pay_cfg():
-    return CFG.get("payment") or {}
+    """Оплата: з кабінету, якщо там зберігали, інакше з config.json."""
+    c = CFG.get("payment") or {}
+    if "pay" not in (CFG.get("_rules") or {}):
+        return c
+    p = slots.pay_rules(CFG)
+    return {"mode": "link" if p["pre"] != "off" else "off", "requisites": ways_text(), "note": c.get("note") or ""}
+
+
+def ways_text():
+    """Реквізити для повідомлення; номер копіюється дотиком."""
+    out = []
+    for w in slots.pay_ways(CFG):
+        out.append("\n".join(["<b>%s</b>" % esc_html(w["t"]), "<code>%s</code>" % esc_html(w["main"])]
+                             + ["%s: %s" % (k, esc_html(v)) for k, v in w["lines"] if v]))
+    return "\n\n".join(out)
 
 
 def has_requisites():
@@ -324,6 +374,12 @@ def parse_money(text):
 
 def deposit_for(d):
     """Скільки просити передоплати за цей запис, у гривнях."""
+    if "pay" in (CFG.get("_rules") or {}):
+        with db() as conn:
+            n = now().isoformat(timespec="minutes")
+            seen, missed = slots.visits_of(conn, d.get("phone"), n), slots.missed_of(conn, d.get("phone"), n)
+        d["missed"] = missed >= slots.MISS_MAX
+        return slots.deposit_of(CFG, d.get("price"), seen, missed)
     dep = pay_cfg().get("deposit") or {}
     if dep.get("type") == "percent":
         base = parse_money(d.get("price"))
@@ -339,36 +395,6 @@ def deposit_for(d):
 
 def money(n):
     return "{:,}".format(int(n)).replace(",", "\u00a0") + " ₴"
-
-
-def loyalty():
-    return CFG.get("loyalty") or {}
-
-
-def repeat_percent():
-    """На скільки дешевше тому, хто вже у нас був. 0 — знижки немає."""
-    try:
-        return max(0, min(90, int(loyalty().get("repeat_discount", 10))))
-    except (TypeError, ValueError):
-        return 0
-
-
-def discount_price(price, pct):
-    """«700 ₴» і 10 -> «630 ₴». «від 6 500 ₴» -> «від 5 850 ₴».
-
-    Ціну пишуть руками і по-різному, тому зберігаємо все, що стоїть
-    перед числом («від»), і міняємо саме число. Там, де числа немає
-    («безкоштовно»), знижки не вигадуємо.
-    """
-    if not pct:
-        return None
-    base = parse_money(price)
-    if base <= 0:
-        return None
-    txt = str(price or "")
-    m = re.search(r"\d", txt)
-    prefix = txt[:m.start()] if m else ""
-    return prefix + money(int(round(base * (100 - pct) / 100.0)))
 
 
 def norm_phone(phone):
@@ -394,26 +420,11 @@ def last_visit(chat_id=None, phone=None):
             ("%" + tail,)).fetchone()
 
 
-def visit_count(chat_id):
+def apply_discount(d):
+    """Знижка постійного клієнта — за номером, на який записують. Правила ті самі, що на сайті й у кабінеті."""
+    price = d.get("price_full") or d.get("price")
     with db() as conn:
-        row = conn.execute("SELECT count(*) n FROM bookings WHERE chat_id=?"
-                           " AND status!='cancelled'", (chat_id,)).fetchone()
-    return row["n"] if row else 0
-
-
-def apply_repeat_discount(d, returning):
-    """Поставити знижку повторному клієнту або прибрати її."""
-    d.pop("discount", None)
-    d.pop("price_full", None)
-    if not returning:
-        return
-    pct = repeat_percent()
-    new = discount_price(d.get("price"), pct)
-    if not new:
-        return
-    d["price_full"] = d.get("price")
-    d["price"] = new
-    d["discount"] = pct
+        d.update(slots.loyal_price(CFG, conn, price, d.get("phone"), now().isoformat(timespec="minutes")))
 
 
 def human_duration(minutes):
@@ -589,16 +600,28 @@ def net_drop():
         net_close(c)
 
 
+def cur_sym():
+    return slots.biz_rules(CFG)["cur"]
+
+
 def call(method, _timeout=25, **params):
     """Запит до Telegram. Одна тиха спроба перез'єднатись: з'єднання зі
     скриньки могло протухнути, і це нормальна подія, а не помилка."""
+    if not CFG["token"]:                     # заклад без бота: записи й таблиця працюють, писати нікуди
+        return None
     path = "/bot%s/%s" % (CFG["token"], method)
-    body = json.dumps(params).encode("utf-8")
+    body = json.dumps(params)
+    if cur_sym() != "₴":                      # валюта закладу: у базі ціни зі знаком ₴
+        body = body.replace("\\u20b4", json.dumps(cur_sym())[1:-1])
+    body = body.encode("utf-8")
     headers = {"Content-Type": "application/json", "Connection": "keep-alive"}
     return net_request(method, path, body, headers, _timeout)
 
 
 SLOW_SECONDS = 3.0
+
+
+POLL_ERR = ""                                 # чому Telegram не віддає оновлення: key, busy, net
 
 
 def net_request(method, path, body, headers, timeout):
@@ -637,6 +660,9 @@ def net_request(method, path, body, headers, timeout):
             print("Непрочитна відповідь на %s" % method, file=sys.stderr)
             return None
         if status != 200 or not data.get("ok"):
+            if method in ("getUpdates", "getMe"):
+                global POLL_ERR
+                POLL_ERR = {401: "key", 404: "key", 409: "busy"}.get(status, "net")
             print("HTTP %s на %s: %s" % (status, method,
                                          data.get("description")), file=sys.stderr)
             return None
@@ -763,12 +789,14 @@ def init_db():
         if "minutes" not in have:
             conn.execute("ALTER TABLE bookings ADD COLUMN minutes INTEGER")
         for col, decl in (("paid", "INTEGER DEFAULT 0"), ("deposit", "INTEGER"),
-                          ("discount", "INTEGER DEFAULT 0"),
+                          ("discount", "INTEGER DEFAULT 0"), ("price_full", "TEXT"),
+                          ("pay_said", "TEXT"), ("pay_till", "TEXT"), ("pay_key", "TEXT"), ("refund", "INTEGER DEFAULT 0"),
                           ("source", "TEXT"), ("announced", "INTEGER DEFAULT 1"),
                           ("claim", "TEXT"),
                           ("paid_at", "TEXT"), ("pay_mode", "TEXT"),
                           ("rating", "INTEGER"), ("rating_text", "TEXT"),
-                          ("asked_at", "TEXT")):
+                          ("asked_at", "TEXT"), ("miss", "INTEGER DEFAULT 0"), ("rated_at", "TEXT"),
+                          ("text_hide", "INTEGER DEFAULT 0"), ("sure", "INTEGER DEFAULT 0"), ("rec", "TEXT"), ("rec_ask", "TEXT")):
             if col not in have:
                 conn.execute("ALTER TABLE bookings ADD COLUMN %s %s" % (col, decl))
 
@@ -801,21 +829,12 @@ def clear_state(chat_id):
 
 
 def occupied(master_id):
-    """Зайняті клітинки сітки для одного майстра, з урахуванням тривалості."""
-    step = step_minutes()
+    """Зайнятий час майстра від сьогодні: {день: [(з, до)]} у хвилинах."""
     with db() as conn:
         rows = conn.execute(
-            "SELECT slot, minutes FROM bookings WHERE status!='cancelled' "
-            "AND IFNULL(master_id,'')=?", (master_id or "",)).fetchall()
-    busy = set()
-    for r in rows:
-        start = parse_dt(r["slot"])
-        if start is None:
-            continue
-        n = max(1, math.ceil((r["minutes"] or step) / step))
-        for i in range(n):
-            busy.add((start + timedelta(minutes=step * i)).isoformat(timespec="minutes"))
-    return busy
+            "SELECT id, slot, minutes, master_id FROM bookings WHERE slot >= ? AND status!='cancelled' "
+            "AND IFNULL(master_id,'')=?", (now().date().isoformat(), master_id or "")).fetchall()
+    return slots.busy_of(rows, CFG).get(master_id or "", {})
 
 
 def kab_mod():
@@ -842,13 +861,13 @@ def save_booking(d, chat_id, username, tg_name=""):
         cur = conn.execute(
             "INSERT INTO bookings(chat_id, username, service, slot, name, phone,"
             " comment, created, master_id, master_name, price, minutes,"
-            " discount, announced) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
+            " discount, price_full, announced) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
             (chat_id, username, d.get("service_name"), d.get("slot"),
              d.get("name"), d.get("phone"), d.get("comment"),
              now().isoformat(timespec="seconds"),
              d.get("master_id", ""), d.get("master_name", ""),
-             d.get("price", ""), d.get("minutes") or step_minutes(),
-             d.get("discount") or 0))
+             d.get("price", ""), d.get("minutes") or slots.default_minutes(CFG),
+             d.get("discount") or 0, d.get("price_full") or ""))
         return cur.lastrowid
 
 
@@ -872,21 +891,22 @@ def pretty_slot(iso):
     return "%d %s, %s" % (d.day, MONTHS[d.month - 1], d.strftime("%H:%M"))
 
 
-def free_times(iso_date, master_id, sid, busy=None):
+def free_times(iso_date, master_id, sid, busy=None, lead=None):
     """Вільні початки для послуги sid у майстра master_id на дату."""
     if busy is None:
         busy = occupied(master_id)
     return slots.free_times(CFG, iso_date, master_by_id(master_id) if master_id
-                            else None, sid, busy, now(), tz())
+                            else None, sid, busy, now(), tz(), lead)
 
 
 def open_days(master_id, sid):
     out = []
     today = now().date()
+    busy = occupied(master_id)               # один запит у базу на весь список днів
     for i in range(int(CFG.get("days_ahead", 7)) + 1):
         day = today + timedelta(days=i)
         iso = day.isoformat()
-        if not free_times(iso, master_id, sid):
+        if not free_times(iso, master_id, sid, busy):
             continue
         label = "%s, %d %s" % (WEEKDAYS[day.weekday()], day.day, MONTHS[day.month - 1])
         if i == 0:
@@ -992,7 +1012,7 @@ def multipart(method, fields, files):
     parts = []
     for k, v in fields.items():
         parts.append(('--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n'
-                      % (boundary, k, v)).encode("utf-8"))
+                      % (boundary, k, str(v).replace("₴", cur_sym()))).encode("utf-8"))
     for field, (fname, blob) in files.items():
         parts.append(('--%s\r\nContent-Disposition: form-data; name="%s"; '
                       'filename="%s"\r\nContent-Type: application/octet-stream\r\n\r\n'
@@ -1001,6 +1021,8 @@ def multipart(method, fields, files):
         parts.append(b"\r\n")
     parts.append(("--%s--\r\n" % boundary).encode("utf-8"))
     body = b"".join(parts)
+    if not CFG["token"]:
+        return None
     path = "/bot%s/%s" % (CFG["token"], method)
     headers = {"Content-Type": "multipart/form-data; boundary=%s" % boundary,
                "Content-Length": str(len(body)), "Connection": "keep-alive"}
@@ -1355,16 +1377,17 @@ def hello_again(chat_id):
     if not row or not row["name"]:
         return ""
     first = (row["name"] or "").split()[0]
-    n = visit_count(chat_id)
+    with db() as conn:
+        n = slots.visits_of(conn, row["phone"], now().isoformat(timespec="minutes"))
     out = ["<b>З поверненням, %s.</b>" % first]
     was = "Минулого разу: %s" % (row["service"] or "візит")
     if row["master_name"]:
         was += " у %s" % row["master_name"]
     was += ", %s." % pretty_date((row["slot"] or "")[:10])
-    out.append(was if n == 1 else was + " Це буде візит №%d." % (n + 1))
-    if repeat_percent():
-        out.append("Для своїх знижка %d%% — порахую її на цей запис."
-                   % repeat_percent())
+    out.append(was if n < 2 else was + " Це буде візит №%d." % (n + 1))
+    pct = slots.loy_pct(CFG, n)
+    if pct:
+        out.append("Ваша знижка — %d%%, порахую її на цей запис." % pct)
     return "\n".join(out)
 
 
@@ -1429,7 +1452,7 @@ def screen_masters_for_service(chat_id, message_id, d):
     rows = []
     for m in ms:
         p = price_of(sid, m)
-        label = m["name"]
+        label = slots.title(CFG, m)
         if m.get("role"):
             label += " · " + m["role"]
         if p:
@@ -1554,8 +1577,8 @@ def named_role(m):
     """«Олег (старший барбер)» — роль у дужках, з малої літери."""
     role = (m.get("role") or "").strip()
     if not role:
-        return m["name"]
-    return "%s (%s)" % (m["name"], role[0].lower() + role[1:])
+        return slots.title(CFG, m)
+    return "%s (%s)" % (slots.title(CFG, m), role[0].lower() + role[1:])
 
 
 def screen_prices(chat_id, message_id):
@@ -1595,7 +1618,9 @@ def screen_masters_list(chat_id, message_id):
     вставити зображення в саму кнопку Telegram не дозволяє."""
     rows = []
     for m in masters():
-        label = m["name"]
+        if slots.hidden(CFG, m):
+            continue
+        label = slots.title(CFG, m)
         if m.get("role"):
             label += " · " + m["role"]
         rows.append([btn(label, "mcard:" + m["id"])])
@@ -1610,18 +1635,18 @@ def screen_master_card(chat_id, message_id, mid):
     if not m:
         screen_masters_list(chat_id, message_id)
         return
-    lines = ["<b>%s</b>" % m["name"]]
+    lines = ["<b>%s</b>" % esc_html(slots.title(CFG, m))]
     if m.get("role"):
         lines.append(m["role"])
     if m.get("about"):
         lines += ["", m["about"]]
     lines += ["", "<b>Графік</b>", schedule_text(m), "", "<b>Послуги</b>"]
     ms = master_services(m)
-    sids = list(ms.keys()) if ms else [s["id"] for s in CFG.get("services", [])]
+    sids = list(ms.keys()) if ms or m.get("_own") else [s["id"] for s in CFG.get("services", [])]
     for sid in sids:
         s = service_by_id(sid)
         if s:
-            dur = human_duration(duration_of(sid))
+            dur = human_duration(duration_of(sid, m))
             lines.append("%s%s — %s" % (s["name"], " · ~" + dur if dur else "",
                                         price_of(sid, m)))
     text = "\n".join(lines)
@@ -1658,7 +1683,7 @@ def screen_master_services(chat_id, message_id, mid):
         screen_masters_list(chat_id, message_id)
         return
     ms = master_services(m)
-    sids = list(ms.keys()) if ms else [s["id"] for s in CFG.get("services", [])]
+    sids = list(ms.keys()) if ms or m.get("_own") else [s["id"] for s in CFG.get("services", [])]
     rows = []
     for sid in sids:
         s = service_by_id(sid)
@@ -1684,14 +1709,22 @@ def screen_my_booking(chat_id, message_id):
     lines += ["Коли: %s" % pretty_slot(row["slot"]),
               "Імʼя: %s" % row["name"],
               "Телефон: %s" % row["phone"]]
+    if row["price"]:
+        lines.append("Ціна: <s>%s</s> %s  <b>−%d%%</b>" % (row["price_full"], row["price"], row["discount"])
+                     if row["discount"] and row["price_full"] else "Ціна: %s" % row["price"])
 
     rows = []
     dep = row["deposit"] or 0
     if dep and row["paid"]:
         lines += ["", "<b>Передоплата %s — оплачено.</b>" % money(dep),
                   "Чекаємо вас у призначений час."]
+    elif dep and row["pay_said"]:
+        lines += ["", "<b>Передоплата %s — перевіряємо.</b>" % money(dep),
+                  "Щойно побачимо надходження, підтвердимо."]
     elif dep:
         lines += ["", "<b>Передоплата %s — ще не оплачена.</b>" % money(dep)]
+        if row["pay_till"]:
+            lines.append("Тримаємо час до %s." % pretty_slot(row["pay_till"]))
         url = (pay_cfg().get("link") or "").strip()
         if url:
             param = (pay_cfg().get("link_amount_param") or "").strip()
@@ -1774,7 +1807,7 @@ def ask_phone(chat_id):
 
 ASK_HINT = "<i>Відповідайте на це повідомлення — відповідь піде клієнту.</i>"
 
-PROOF_NOTE = ("Після переказу надішліть сюди <b>скрін або квитанцію</b> — "
+PROOF_NOTE = ("Після переказу натисніть <b>«Я оплатив»</b> або надішліть сюди квитанцію — "
               "адміністратор перевірить і підтвердить оплату.")
 
 
@@ -1788,7 +1821,7 @@ def ask_payment(chat_id, bid, d, amount=None, forced=False):
     mode = pay_mode()
     if amount is None:
         amount = deposit_for(d)
-    if forced and mode == "off" and has_requisites():
+    if (forced or d.get("missed")) and mode == "off" and has_requisites():
         mode = "link"
     if mode == "off" or amount <= 0:
         return False
@@ -1796,9 +1829,17 @@ def ask_payment(chat_id, bid, d, amount=None, forced=False):
     with db() as conn:
         conn.execute("UPDATE bookings SET deposit=?, pay_mode=? WHERE id=?",
                      (amount, mode, bid))
+        if not forced:                       # клієнт записався сам: без оплати тримаємо 2 години
+            conn.execute("UPDATE bookings SET pay_till=? WHERE id=?",
+                         (slots.pay_deadline(now(), d.get("slot")), bid))
+        till = conn.execute("SELECT pay_till FROM bookings WHERE id=?", (bid,)).fetchone()[0]
 
-    note = pay_cfg().get("note") or (
-        "Час тримається за вами після передоплати. Решту платите на місці.")
+    note = ("" if till else pay_cfg().get("note")) or "Решту платите на місці."
+    if till:
+        note = "Тримаємо час за вами до <b>%s</b>. Без оплати запис зніметься сам. " % pretty_slot(till) + note
+
+    if d.get("missed") and not forced:
+        note = "Просимо передоплату, бо попередні візити не відбулися. " + note
 
     if mode == "invoice":
         ok = call("sendInvoice", chat_id=chat_id,
@@ -1846,6 +1887,94 @@ def ask_payment(chat_id, bid, d, amount=None, forced=False):
     return True
 
 
+def said(bid):
+    """Клієнт каже, що оплатив: далі запис чекає на рішення закладу й сам не зникає."""
+    with db() as conn:
+        conn.execute("UPDATE bookings SET pay_said=? WHERE id=? AND pay_said IS NULL",
+                     (now().isoformat(timespec="seconds"), bid))
+
+
+def ask_team_paid(row, client_chat=None):
+    bid = row["id"]
+    for tgt, mid in notify("<b>Клієнт каже, що оплатив</b>\nЗапис #%d · %s\n%s · %s\nПередоплата: %s"
+                           % (bid, row["service"], row["name"], row["phone"], money(row["deposit"] or 0)),
+                           inline([[btn("Підтвердити оплату", "payok:%d" % bid)], [btn("Попросити квитанцію", "payno:%d" % bid)]]),
+                           client_chat=client_chat, booking_id=bid, kind="pay", row=row):
+        remember_pay_msg(bid, tgt, mid)
+
+
+def pay_reject(row):
+    """Просимо в клієнта квитанцію і знову чекаємо 2 години."""
+    till = slots.pay_deadline(now(), row["slot"])
+    with db() as conn:
+        n = conn.execute("UPDATE bookings SET pay_said=NULL, pay_till=?, rec_ask=? WHERE id=? AND status='new'"
+                         " AND IFNULL(paid,0)=0", (till, now().isoformat(timespec="seconds"), row["id"])).rowcount
+    if n:
+        tell_reject(row, till)
+    return n > 0
+
+
+def tell_reject(row, till):
+    if (row["chat_id"] or 0) > 0:
+        send(row["chat_id"], "<b>Надішліть, будь ласка, квитанцію про оплату %s.</b>\n"
+                             "Просто прикріпіть її сюди: файл із банку або скрін екрана.\n\nТримаємо час за вами до %s."
+             % (money(row["deposit"] or 0), pretty_slot(till)), inline([[btn("Мій запис", "act:mybooking")]]))
+
+
+_last_pay_tick = 0.0
+
+
+def unpaid_tick(force=False):
+    """Раз на хвилину знімаємо записи, які клієнти не оплатили вчасно."""
+    global _last_pay_tick
+    if not force and time.time() - _last_pay_tick < 60:
+        return 0
+    _last_pay_tick = time.time()
+    n, gone = now().isoformat(timespec="minutes"), 0
+    with db() as conn:
+        rows = conn.execute("SELECT * FROM bookings WHERE pay_till < ? AND status='new' AND deposit > 0"
+                            " AND IFNULL(paid,0)=0 AND pay_said IS NULL", (n,)).fetchall()
+    for r in rows:
+        with db() as conn:                   # клієнт міг натиснути «Я оплатив» щойно
+            ok = conn.execute("UPDATE bookings SET status='cancelled' WHERE id=? AND status='new'"
+                              " AND IFNULL(paid,0)=0 AND pay_said IS NULL", (r["id"],)).rowcount
+        if not ok:
+            continue
+        gone += 1
+        if (r["chat_id"] or 0) > 0:
+            send(r["chat_id"], "Запис #%d на %s знято: передоплата не надійшла вчасно.\n"
+                               "Записатися ще раз можна будь-коли." % (r["id"], pretty_slot(r["slot"])),
+                 inline([[btn("Записатися", "act:book")]]))
+        notify("<b>Запис #%d знято — немає передоплати</b>\n%s\n%s\n%s · %s"
+               % (r["id"], r["service"] or "", pretty_slot(r["slot"]), r["name"], r["phone"]), booking_id=r["id"],
+               kind="cancel", row=r)
+        sheet_send(r["id"], "Скасування")
+    return gone
+
+
+def cancel_own(row):
+    """Клієнт скасував сам і вчасно. Якщо платив наперед — ставимо позначку «повернути». → текст про гроші."""
+    back = (row["deposit"] or 0) > 0 and (row["paid"] or row["pay_said"])
+    with db() as conn:
+        conn.execute("UPDATE bookings SET status='cancelled', refund=? WHERE id=?", (1 if back else 0, row["id"]))
+    return "\nПередоплату %s заклад вам поверне." % money(row["deposit"]) if back and row["paid"] else \
+           "\nПередоплату %s заклад поверне, щойно перевірить надходження." % money(row["deposit"]) if back else ""
+
+
+def refund_note(row):
+    if (row["deposit"] or 0) > 0 and (row["paid"] or row["pay_said"]):
+        return "\n<b>Поверніть передоплату %s</b>%s" % (
+            money(row["deposit"]), "" if row["paid"] else " — клієнт казав, що оплатив, перевірте надходження")
+    return ""
+
+
+def take_paid(bid):
+    """Позначити оплаченим. False — уже підтвердили (у кабінеті чи інший працівник) або запис знято."""
+    with db() as conn:
+        return conn.execute("UPDATE bookings SET paid=1, paid_at=? WHERE id=? AND status='new' AND IFNULL(paid,0)=0",
+                            (now().isoformat(timespec="seconds"), bid)).rowcount > 0
+
+
 def mark_paid(bid, by_admin=False):
     with db() as conn:
         conn.execute("UPDATE bookings SET paid=1, paid_at=? WHERE id=?",
@@ -1859,28 +1988,13 @@ def mark_paid(bid, by_admin=False):
     if row["master_name"]:
         lines.append("Майстер: %s" % row["master_name"])
     lines += [pretty_slot(row["slot"]), "", "Чекаємо вас."]
-    send(row["chat_id"], "\n".join(lines))
-    for target in team_chats():
+    if (row["chat_id"] or 0) > 0:
+        send(row["chat_id"], "\n".join(lines))
+    for target in team_for("pay", row):
         if by_admin and target == row["chat_id"]:
             continue
         send(target, "Запис #%d оплачено (%s)." % (bid, money(row["deposit"] or 0)))
     return row
-
-
-def reminder_minutes():
-    """За скільки хвилин до візиту нагадувати. Порожньо — нагадування вимкнені."""
-    r = CFG.get("reminders") or {}
-    if not r.get("enabled"):
-        return []
-    out = []
-    for m in (r.get("before") or [1440, 60]):
-        try:
-            m = int(m)
-        except (TypeError, ValueError):
-            continue
-        if m > 0:
-            out.append(m)
-    return sorted(set(out), reverse=True)
 
 
 def reminder_sent(bid, minutes):
@@ -1897,26 +2011,19 @@ def mark_reminder(bid, minutes):
                      (bid, minutes, now().isoformat(timespec="seconds")))
 
 
-def when_phrase(minutes, slot):
-    if minutes >= 1440:
-        return "Нагадуємо про запис завтра"
-    if minutes >= 60:
-        h = minutes // 60
-        return "Нагадуємо: ваш запис за %d %s" % (
-            h, "годину" if h == 1 else ("години" if h < 5 else "годин"))
-    return "Нагадуємо: ваш запис за %d хв" % minutes
+def when_phrase(slot):
+    n = (slot.date() - now().date()).days
+    return "%s о %s чекаємо вас" % ("Сьогодні" if n <= 0 else "Завтра" if n == 1
+                                    else "%d %s" % (slot.day, MONTHS[slot.month - 1]), slot.strftime("%H:%M"))
 
 
-def send_reminder(row, minutes):
-    lines = [ "<b>%s</b>" % when_phrase(minutes, row["slot"]), "",
-              "%s" % row["service"]]
+def send_reminder(row):
+    at = parse_dt(row["slot"])
+    lines = ["<b>%s</b>" % when_phrase(at), "", row["service"] or ""]
     if row["master_name"]:
         lines.append("Майстер: %s" % row["master_name"])
-    lines.append("Коли: %s" % pretty_slot(row["slot"]))
-
-    rows = []
-    dep = row["deposit"] or 0
-    if dep and not row["paid"]:
+    rows, dep = [], row["deposit"] or 0
+    if dep and not row["paid"] and not row["pay_said"]:
         lines += ["", "Передоплата %s ще не надійшла." % money(dep)]
         url = (pay_cfg().get("link") or "").strip()
         if url:
@@ -1926,11 +2033,18 @@ def send_reminder(row, minutes):
             rows.append([{"text": "Оплатити %s" % money(dep), "url": url}])
         elif pay_cfg().get("card"):
             lines += ["Картка: <code>%s</code>" % pay_cfg()["card"].strip()]
+        elif pay_cfg().get("requisites"):
+            lines += ["", pay_cfg()["requisites"]]
         rows.append([btn("Я оплатив", "paid:%d" % row["id"])])
 
-    rows.append([btn("Буду", "willcome:%d" % row["id"]),
-                 btn("Скасувати", "unbook:%d" % row["id"])])
-    send(row["chat_id"], "\n".join(lines), inline(rows))
+    last = [] if row["sure"] else [btn("Буду", "willcome:%d" % row["id"])]
+    if at - now() >= timedelta(hours=slots.cancel_hours(CFG)):
+        last.append(btn("Скасувати", "unbook:%d" % row["id"]))
+    else:
+        lines += ["", "Якщо є потреба скасувати запис, зателефонуйте нам%s." % tel_tail()]
+    if last:
+        rows.append(last)
+    send(row["chat_id"], "\n".join(lines), inline(rows) if rows else None)
 
 
 _last_tick = 0.0
@@ -2069,13 +2183,16 @@ def announce_tick():
         if r["master_name"]:
             note.append("Майстер: %s" % r["master_name"])
         if r["price"]:
-            note.append("Ціна: %s" % r["price"])
+            note.append("Ціна: %s" % r["price"] + (" замість %s (знижка %d%%)" % (r["price_full"], r["discount"])
+                                                   if r["discount"] and r["price_full"] else ""))
         note += [pretty_slot(r["slot"] or ""),
                  "%s · %s" % (r["name"], r["phone"])]
         if r["username"]:
             note.append("@%s" % r["username"])
         if r["comment"]:
             note.append(r["comment"])
+        if (r["deposit"] or 0) > 0 and not r["paid"] and r["pay_till"]:
+            note.append("Передоплата %s — чекаємо до %s" % (money(r["deposit"]), pretty_slot(r["pay_till"])))
         if who == "сайт":
             note.append("<i>Клієнт записався сам на сайті закладу</i>")
         else:
@@ -2086,7 +2203,7 @@ def announce_tick():
                          + (" і реквізити для передоплати:"
                             if (r["deposit"] or 0) > 0 else ":"),
                      link]
-        notify("\n".join(note), booking_id=r["id"])
+        notify("\n".join(note), booking_id=r["id"], kind="new", row=r, by="" if who == "сайт" else who)
         sheet_send(r["id"], "Новий запис")
         with db() as conn:
             conn.execute("UPDATE bookings SET announced=1 WHERE id=?", (r["id"],))
@@ -2106,16 +2223,17 @@ def may_open_kabinet(user_id):
     if not g:
         return False
     m = call("getChatMember", chat_id=g, user_id=user_id)
-    return isinstance(m, dict) and m.get("status") in (
-        "creator", "administrator", "member", "restricted")
+    return isinstance(m, dict) and m.get("status") == "creator"
 
 
 def send_kabinet(chat_id):
-    """/kabinet — одноразове посилання на кабінет працівників на сайті."""
+    """/kabinet — запасний вхід власника. Решта входить за поштою."""
     if chat_id <= 0:
         return
     if not may_open_kabinet(chat_id):
-        send(chat_id, "Кабінет — лише для команди закладу.")
+        h = kabinet_host()
+        send(chat_id, "Працівники входять у кабінет за поштою%s. Посилання для першого входу надсилає власник закладу."
+             % ((": " + h + "/" + os.path.basename(HERE) + "/vkhid") if h else ""))
         return
     host = kabinet_host()
     if not host:
@@ -2149,11 +2267,12 @@ def web_events_tick():
             if e["kind"] == "cancel":
                 notify("<b>Скасування #%d</b>\n%s\n%s\n%s · %s\n<i>Скасував %s у кабінеті</i>"
                        % (r["id"], r["service"] or "", pretty_slot(e["old_slot"] or r["slot"]),
-                          r["name"], r["phone"], by), booking_id=r["id"])
+                          r["name"], r["phone"], by), booking_id=r["id"], kind="cancel", row=r, by=e["by"] or "")
                 if (r["chat_id"] or 0) > 0:
-                    send(r["chat_id"], "Ваш запис на %s (%s) скасовано закладом.\n"
+                    send(r["chat_id"], "Ваш запис на %s (%s) скасовано закладом.%s\n"
                          "Записатися на інший час: /start"
-                         % (pretty_slot(e["old_slot"] or r["slot"]), r["service"] or ""))
+                         % (pretty_slot(e["old_slot"] or r["slot"]), r["service"] or "",
+                            "\nПередоплату %s заклад вам поверне." % money(r["deposit"]) if r["refund"] == 1 and r["paid"] else ""))
                 sheet_send(r["id"], "Скасування")
             elif e["kind"] == "move":
                 mst = (" · %s" % r["master_name"]) if r["master_name"] else ""
@@ -2161,12 +2280,29 @@ def web_events_tick():
                        "<i>Переніс %s у кабінеті</i>"
                        % (r["id"], r["service"] or "", mst, pretty_slot(e["old_slot"]),
                           pretty_slot(r["slot"]), r["name"], r["phone"], by),
-                       booking_id=r["id"])
+                       booking_id=r["id"], kind="move", row=r, by=e["by"] or "")
                 if (r["chat_id"] or 0) > 0:
                     send(r["chat_id"], "Ваш запис перенесено.\nБуло: %s\nСтало: %s%s\n"
                          "Якщо час не підходить — напишіть нам."
                          % (pretty_slot(e["old_slot"]), pretty_slot(r["slot"]), mst))
                 sheet_send(r["id"], "Перенесення")
+            elif e["kind"] == "miss":
+                miss_refresh(r["slot"][:10])
+            elif e["kind"] == "said":        # «Я оплатив» на сторінці закладу
+                if not r["paid"] and r["status"] == "new":
+                    ask_team_paid(r, r["chat_id"] if (r["chat_id"] or 0) > 0 else None)
+            elif e["kind"] == "rec":         # квитанція зі сторінки закладу
+                if not r["paid"] and r["status"] == "new":
+                    team_receipt(r)
+            elif e["kind"] == "payok":
+                mark_paid(r["id"])
+                close_pay_buttons(r["id"], "Оплату запису #%d підтверджено у кабінеті (%s)." % (r["id"], by))
+            elif e["kind"] == "payno":
+                if r["status"] == "new" and not r["paid"]:
+                    tell_reject(r, r["pay_till"])
+                close_pay_buttons(r["id"], "Запис #%d: клієнта попросили надіслати квитанцію (%s у кабінеті)." % (r["id"], by))
+            elif e["kind"] == "refund" and (r["chat_id"] or 0) > 0:
+                send(r["chat_id"], "Заклад повернув вам передоплату %s за скасований запис." % money(r["deposit"] or 0))
         with db() as conn:
             conn.execute("UPDATE web_events SET done=1 WHERE id=?", (e["id"],))
 
@@ -2177,32 +2313,32 @@ def reminders_tick(force=False):
     if not force and time.time() - _last_tick < 60:
         return 0
     _last_tick = time.time()
-    mins = reminder_minutes()
-    if not mins:
+    rem = slots.rem_rules(CFG)
+    if not rem["on"]:
         return 0
-    n = now()
+    n, sent = now(), 0
     with db() as conn:
         rows = conn.execute(
-            "SELECT * FROM bookings WHERE status='new' AND slot > ?",
-            (n.isoformat(timespec="minutes"),)).fetchall()
-    sent = 0
+            "SELECT * FROM bookings WHERE status='new' AND chat_id > 0 AND slot > ? AND slot < ?",
+            (n.isoformat(timespec="minutes"), (n + timedelta(days=5)).isoformat(timespec="minutes"))).fetchall()
     for r in rows:
-        slot = parse_dt(r["slot"])
+        slot, made, due = parse_dt(r["slot"]), parse_dt(r["created"]), False
         if slot is None:
             continue
-        for m in mins:
-            if reminder_sent(r["id"], m):
+        for i, (on, h) in enumerate(rem["h"]):
+            key = -1 - i                     # перше й друге; 1440 — так позначала попередня версія
+            if not on or reminder_sent(r["id"], key) or (i == 0 and reminder_sent(r["id"], 1440)):
                 continue
-            trigger = slot - timedelta(minutes=m)
-            if n < trigger:
+            at = slots.remind_at(slot, h)
+            if n < at:
                 continue
-            # Якщо бот був вимкнений і час нагадування давно минув —
-            # не шлемо запізніле, просто закриваємо його.
-            grace = timedelta(minutes=min(m, 120))
-            if n <= trigger + grace:
-                send_reminder(r, m)
-                sent += 1
-            mark_reminder(r["id"], m)
+            mark_reminder(r["id"], key)
+            # запізніле (бот був вимкнений) або запис зробили вже після цього часу — не надсилаємо
+            if n <= at + timedelta(hours=2) and (made is None or made < at):
+                due = True
+        if due:                              # два разом не шлемо
+            send_reminder(r)
+            sent += 1
     return sent
 
 
@@ -2210,89 +2346,132 @@ _last_fb_tick = 0
 
 
 def feedback_tick(force=False):
-    """Через кілька годин після візиту питаємо, як усе пройшло.
-
-    Сенс не в самих зірочках: задоволених ведемо туди, де відгук
-    побачать інші, а невдоволеного ловимо приватно — до того, як він
-    напише це публічно.
-    """
+    """Невдовзі після візиту просимо оцінити майстра: п'ять кнопок, один дотик. Час — у «Налаштуваннях»."""
     global _last_fb_tick
-    cfg = fb_cfg()
-    if not cfg:
+    fb = slots.fb_rules(CFG)
+    if not fb["on"]:
         return 0
-    if not force and time.time() - _last_fb_tick < 300:
+    if not force and time.time() - _last_fb_tick < 60:
         return 0
     _last_fb_tick = time.time()
 
-    after = timedelta(hours=float(cfg.get("after_hours", 3)))
-    n = now()
+    after, n, asked = timedelta(minutes=fb["min"]), now(), 0
     with db() as conn:
         rows = conn.execute(
-            "SELECT * FROM bookings WHERE status='new' AND asked_at IS NULL"
-            " AND rating IS NULL").fetchall()
-    asked = 0
+            "SELECT * FROM bookings WHERE status='new' AND asked_at IS NULL AND rating IS NULL AND chat_id > 0"
+            " AND IFNULL(miss,0)=0 AND slot < ? AND slot > ?",
+            (n.isoformat(timespec="minutes"), (n - timedelta(days=4)).isoformat(timespec="minutes"))).fetchall()
     for r in rows:
         end = booking_end(r)
         if end is None or n < end + after:
             continue
+        with db() as conn:
+            conn.execute("UPDATE bookings SET asked_at=? WHERE id=?", (n.isoformat(timespec="seconds"), r["id"]))
         # Якщо візит був давно, питати вже пізно — просто закриваємо.
         if n <= end + after + timedelta(hours=48) and not opted_out(r["chat_id"]):
-            stars = [btn("%d" % i, "fb:%d:%d" % (r["id"], i)) for i in range(1, 6)]
-            send(r["chat_id"],
-                 "Як вам візит %s?\nОцініть від 1 до 5 — це займе секунду."
-                 % (r["service"] or "до нас"),
-                 inline([stars]))
+            send(r["chat_id"], "<b>Як вам візит?</b>\n%s%s\n\nОцініть від 1 до 5 — один дотик."
+                 % (r["service"] or "", " · " + r["master_name"] if r["master_name"] else ""),
+                 inline([[btn("%d ★" % i, "fb:%d:%d" % (r["id"], i)) for i in range(1, 6)]]))
             asked += 1
-        with db() as conn:
-            conn.execute("UPDATE bookings SET asked_at=? WHERE id=?",
-                         (n.isoformat(timespec="seconds"), r["id"]))
     return asked
+
+
+# ─── «Не прийшов»: увечері одне повідомлення команді, імена — кнопки ───
+_last_miss_tick = 0.0
+
+
+def day_visits(day):
+    with db() as conn:
+        return conn.execute("SELECT * FROM bookings WHERE status='new' AND slot >= ? AND slot < ? ORDER BY slot",
+                            (day, day + "T99")).fetchall()
+
+
+def miss_card(rows):
+    n = len(rows)
+    word = "візит" if n % 10 == 1 and n != 11 else "візити" if n % 10 in (2, 3, 4) and n not in (12, 13, 14) else "візитів"
+    text = ("<b>Сьогодні: %d %s</b>\nХтось не прийшов? Натисніть на імʼя.\n"
+            "Якщо прийшли всі, нічого робити не треба." % (n, word))
+    return text, inline([[btn(("✗ %s %s — не було" if r["miss"] else "%s %s")
+                              % (r["slot"][11:16], (r["name"] or "Клієнт")
+                                 + ("" if r["miss"] or not r["master_name"] else " · " + r["master_name"].split(" ")[0])),
+                              "miss:%d" % r["id"])] for r in rows[:80]])
+
+
+def miss_tick(force=False):
+    """Коли заклад зачинився і всі візити закінчились — раз на день."""
+    global _last_miss_tick
+    if not force and time.time() - _last_miss_tick < 60:
+        return 0
+    _last_miss_tick = time.time()
+    n = now()
+    day = n.date().isoformat()
+    if setting("miss_day") == day:
+        return 0
+    rows = day_visits(day)
+    if not rows:
+        return 0
+    span, at = slots.biz_week(CFG)[n.weekday()], n.hour * 60 + n.minute
+    ends = [slots._min(r["slot"][11:16]) + int(r["minutes"] or 60) for r in rows]
+    if at < min(max(ends + ([slots._min(span[1])] if span else [])) + 5, 23 * 60 + 45):
+        return 0
+    set_setting("miss_day", day)
+    text, kb = miss_card(rows)
+    set_setting("miss_msgs", json.dumps({"day": day, "msgs": notify(text, kb)}))
+    return 1
+
+
+def miss_refresh(day):
+    """Позначку поставили в кабінеті чи в іншому чаті — оновлюємо всі копії повідомлення."""
+    try:
+        st = json.loads(setting("miss_msgs") or "{}")
+    except ValueError:
+        return
+    if st.get("day") != day:
+        return
+    text, kb = miss_card(day_visits(day))
+    for c, m in st["msgs"]:
+        edit(c, m, text, kb)
 
 
 def save_rating(bid, stars):
     with db() as conn:
-        conn.execute("UPDATE bookings SET rating=? WHERE id=?", (stars, bid))
+        conn.execute("UPDATE bookings SET rating=?, rated_at=? WHERE id=?",
+                     (stars, now().isoformat(timespec="seconds"), bid))
     return booking_of(bid)
 
 
 def thanks_for_rating(chat_id, message_id, row, stars):
-    cfg = fb_cfg()
-    if stars >= 4:
-        link = (cfg.get("link") or "").strip()
-        rows = []
-        if link.startswith("http"):
-            rows.append([lnk("Залишити відгук · %s"
-                             % (cfg.get("link_label") or "онлайн"), link)])
-        rows.append([btn("← Меню", "act:menu")])
-        show(chat_id, message_id,
-             "Дякуємо! Дуже приємно.\n\n" +
-             ("Якщо не важко, напишіть пару слів там — це справді допомагає нам."
-              if link.startswith("http")
-              else "Будемо раді бачити вас знову."),
-             inline(rows))
-    else:
-        set_state(chat_id, "fb_text", {"bid": row["id"]})
-        show(chat_id, message_id,
-             "Шкода, що так вийшло. Напишіть одним повідомленням, "
-             "що було не так — прочитає власник, не майстер.",
-             inline([[btn("← Пропустити", "act:menu")]]))
+    link = ((CFG.get("feedback") or {}).get("link") or "").strip()
+    rows = []
+    if stars >= 4 and link.startswith("http"):
+        rows.append([lnk("Залишити відгук · %s" % ((CFG.get("feedback") or {}).get("link_label") or "онлайн"), link)])
+    rows.append([btn("Готово", "act:menu")])
+    ask = get_state(chat_id)[0] in ("menu", "fb_text")          # посеред запису слова клієнта не перехоплюємо
+    if ask:
+        set_state(chat_id, "fb_text", {"bid": row["id"], "at": time.time()})
+    show(chat_id, message_id,
+         "%s\n%s%s" % ("★" * stars + "☆" * (5 - stars),
+                       "Дякуємо! Дуже приємно." if stars >= 4 else "Дякуємо за чесність. Шкода, що так вийшло.",
+                       "\n\nХочете додати кілька слів? Напишіть їх сюди. Оцінку й коментар буде видно на сторінці "
+                       "майстра, з вашого імені — лише імʼя." if ask else ""), inline(rows))
+    if stars <= 3:
+        notify("<b>Низька оцінка: %d з 5</b>\n%s" % (stars, visit_line(row)), client_chat=chat_id, booking_id=row["id"], kind="low", row=row)
 
 
-def pass_complaint(chat_id, bid, text, username):
+def visit_line(row):
+    return "Запис #%d · %s%s\n%s · %s" % (row["id"], row["service"], (" · " + row["master_name"]) if row["master_name"] else "",
+                                         row["name"], row["phone"])
+
+
+def save_comment(chat_id, bid, text):
     with db() as conn:
-        conn.execute("UPDATE bookings SET rating_text=? WHERE id=?", (text[:1000], bid))
+        conn.execute("UPDATE bookings SET rating_text=?, text_hide=0 WHERE id=?", (text[:500], bid))
     row = booking_of(bid)
     clear_state(chat_id)
-    send(chat_id, "Дякуємо, передали власнику. Розберемось.",
-         inline([[btn("← Меню", "act:menu")]]))
+    send(chat_id, "Дякуємо за відгук!", inline([[btn("← Меню", "act:menu")]]))
     if row:
-        notify("<b>Низька оцінка: %s з 5</b>\nЗапис #%d · %s%s\n%s · %s%s\n\n%s"
-               % (row["rating"], row["id"], row["service"],
-                  (" · " + row["master_name"]) if row["master_name"] else "",
-                  row["name"], row["phone"],
-                  ("\n@" + username) if username else "",
-                  text[:1000]),
-               client_chat=chat_id, booking_id=bid)
+        notify("<b>Відгук: %s з 5</b>\n%s\n\n%s" % (row["rating"], visit_line(row), esc_html(text[:500])),
+               inline([[btn("Сховати текст на сайті", "revhide:%d" % bid)]]), client_chat=chat_id, booking_id=bid)
 
 
 # --------------------------------------------------------------------------
@@ -2366,7 +2545,61 @@ def booking_of(bid):
         return conn.execute("SELECT * FROM bookings WHERE id=?", (bid,)).fetchone()
 
 
+def rule_stop(chat_id, d):
+    """Останній погляд перед записом: година ще вільна і в клієнта не забагато записів. True — зупинили."""
+    if stopped():
+        clear_state(chat_id)
+        send(chat_id, STOP_SAY + tel_tail() + ".", remove_keyboard=True)
+        return True
+    slot = d.get("slot") or ""
+    if d.get("service_id") and slot not in [
+            x for x, _ in free_times(slot[:10], d.get("master_id", ""), d["service_id"], lead=0)]:
+        d["day"], d["ym"] = slot[:10], slot[:7]
+        set_state(chat_id, "time", d)
+        send(chat_id, "Цю годину щойно зайняли. Оберіть, будь ласка, іншу.", remove_keyboard=True)
+        screen_times(chat_id, None, d)
+        return True
+    lim, kab = int(CFG.get("max_active") or 0), kab_mod()
+    if lim and kab:
+        with db() as conn:
+            n = kab.active_count(conn, d.get("phone"), now().isoformat(timespec="minutes"))
+        if n >= lim:
+            clear_state(chat_id)
+            send(chat_id, "На цей номер уже є %s. Щоб додати ще один, зателефонуйте нам%s." % (kab.rec_n(lim), tel_tail()),
+                 remove_keyboard=True)
+            send(chat_id, "Ваші записи — у меню.", inline([[btn("← Меню", "act:menu")]]))
+            return True
+    return False
+
+
+def tel_tail():
+    """«: +380…» — телефон закладу з опублікованої сторінки, або порожньо."""
+    try:
+        d = norm_phone((json.loads(setting("page_pub") or "{}") or {}).get("phone"))
+    except (ValueError, AttributeError):
+        d = ""
+    return ": +380" + d if len(d) == 9 else ""
+
+
+def late_cancel(chat_id, row):
+    """Клієнт скасовує запізно — пояснюємо й просимо подзвонити. True — не скасовуємо."""
+    at, h = parse_dt(row["slot"]), slots.cancel_hours(CFG)
+    if at is None or at - now() >= timedelta(hours=h):
+        return False
+    if at <= now():
+        send(chat_id, "Цей візит уже минув, скасовувати нічого не треба.", inline([[btn("← Меню", "act:menu")]]))
+        return True
+    send(chat_id, "До візиту менше ніж %d %s. Скасування недоступне.\n\n"
+                  "Якщо є потреба скасувати запис, зателефонуйте нам%s."
+         % (h, "годину" if h == 1 else "години" if h < 5 else "годин", tel_tail()),
+         inline([[btn("Контакти", "act:contacts")], [btn("← Меню", "act:menu")]]))
+    return True
+
+
 def confirm(chat_id, d, username, tg_name=""):
+    if rule_stop(chat_id, d):
+        return
+    apply_discount(d)
     bid = save_booking(d, chat_id, username, tg_name)
     lines = ["<b>Записали.</b>", "",
              "Послуга: %s" % d.get("service_name")]
@@ -2382,10 +2615,7 @@ def confirm(chat_id, d, username, tg_name=""):
               "Ім'я: %s" % d.get("name"),
               "Телефон: %s" % d.get("phone")]
     if d.get("discount"):
-        lines.append("")
-        lines.append("Знижка %d%% — ви вже були у нас." % d["discount"]
-                     if d.get("for") != "other" else
-                     "Знижка %d%% — ця людина вже є в нашій базі." % d["discount"])
+        lines += ["", "Знижка постійного клієнта — %d%%." % d["discount"]]
     lines += ["",
               "Номер запису #%d. Якщо плани зміняться — надішліть /skasuvaty." % bid]
     send(chat_id, "\n".join(lines), remove_keyboard=True)
@@ -2404,7 +2634,7 @@ def confirm(chat_id, d, username, tg_name=""):
     if d.get("for") == "other":
         note.append("<i>Записав %s</i>" % ("@" + username if username
                                            else "клієнт із бази"))
-    notify("\n".join(note), client_chat=chat_id, booking_id=bid)
+    notify("\n".join(note), client_chat=chat_id, booking_id=bid, kind="new", row=booking_of(bid))
     sheet_send(bid, "Новий запис")
     return bid
 
@@ -2420,6 +2650,56 @@ def claim_link(token):
     """Посилання, яким працівник передає запис клієнту."""
     me = setting("bot_username")
     return ("https://t.me/%s?start=p-%s" % (me, token)) if me and token else ""
+
+
+NTF_SAY = {"new": "нові записи", "cancel": "скасування", "move": "перенесення", "pay": "оплати", "low": "низькі оцінки"}
+
+
+def staff_join(chat_id, code, user):
+    """«Почати» за посиланням із кабінету: запамʼятовуємо, куди писати цьому працівникові."""
+    global _LINKS
+    import staff
+    with db() as conn:
+        p = staff.tg_join(conn, code, chat_id, (user or {}).get("username") or (user or {}).get("first_name") or "")
+    if not p:
+        send(chat_id, "Посилання вже не діє. Відкрийте в кабінеті «Сповіщення» і натисніть «Підключити Telegram» ще раз.")
+        return
+    _LINKS = (0.0, [])
+    mine = any(m.get("id") == p["id"] for m in masters())
+    send(chat_id, "<b>Сповіщення підключено.</b>\n%s\n%s\nЩо саме надсилати, вирішуєте в кабінеті: «Сповіщення»."
+         % (esc_html(p["name"] or ""), ("Сюди приходитимуть ваші нові записи, скасування й перенесення"
+            if p["role"] == "master" else "Сюди приходитимуть записи, скасування, оплати й низькі оцінки закладу")
+            + (", а щоранку о 8:00 — список на день." if mine else ".")))
+
+
+_last_day_tick = 0
+
+
+def day_tick(force=False):
+    """Щоранку о 8:00 кожному майстрові — його записи на сьогодні. Немає записів — не турбуємо."""
+    global _last_day_tick
+    if not force and time.time() - _last_day_tick < 60:
+        return 0
+    _last_day_tick = time.time()
+    n, sent = now(), 0
+    day = n.date().isoformat()
+    if not 8 <= n.hour < 11 or setting("day_sent") == day:
+        return 0
+    set_setting("day_sent", day)
+    for s in staff_links():
+        if "day" in (s["ntf"] or "").split() or not any(m.get("id") == s["id"] for m in masters()):
+            continue
+        with db() as conn:
+            rows = conn.execute("SELECT * FROM bookings WHERE status='new' AND master_id=? AND slot >= ? AND slot < ? ORDER BY slot",
+                                (s["id"], day, day + "T99")).fetchall()
+        if rows:
+            k = len(rows)
+            send(s["tg_chat"], "<b>Сьогодні %s: %d %s</b>\n%s" % (
+                pretty_slot(day + "T00:00").split(",")[0], k,
+                "запис" if k % 10 == 1 and k % 100 != 11 else "записи" if k % 10 in (2, 3, 4) and k % 100 not in (12, 13, 14) else "записів",
+                "\n".join("%s  %s · %s" % (r["slot"][11:16], esc_html(r["name"] or "Клієнт"), esc_html(r["service"] or "")) for r in rows)))
+            sent += 1
+    return sent
 
 
 def open_claim(chat_id, token, user):
@@ -2454,7 +2734,7 @@ def open_claim(chat_id, token, user):
 
     d = {"service_name": row["service"], "master_name": row["master_name"],
          "slot": row["slot"], "price": row["price"]}
-    if (row["deposit"] or 0) > 0 and not row["paid"]:
+    if (row["deposit"] or 0) > 0 and not row["paid"] and not row["pay_said"]:
         if ask_payment(chat_id, row["id"], d, amount=row["deposit"],
                        forced=True):
             return True
@@ -2463,15 +2743,15 @@ def open_claim(chat_id, token, user):
         # працівників дописати реквізити.
         send(chat_id, "Передоплата: <b>%s</b>\nРеквізити для оплати "
                       "надішле майстер у цьому чаті." % money(row["deposit"]),
-             inline([[btn("Мій запис", "act:my")], [btn("← Меню", "act:menu")]]))
+             inline([[btn("Мій запис", "act:mybooking")], [btn("← Меню", "act:menu")]]))
         for target in team_chats():
             send(target, "Запис #%d: передоплата %s, але реквізитів у "
                          "налаштуваннях немає — клієнту нема куди платити. "
                          "Додайте картку чи посилання в payment." %
                  (row["id"], money(row["deposit"])))
         return True
-    send(chat_id, "Нагадаємо напередодні. Якщо плани зміняться — /skasuvaty.",
-         inline([[btn("Мій запис", "act:my")], [btn("← Меню", "act:menu")]]))
+    send(chat_id, ("Нагадаємо про візит тут. " if slots.rem_rules(CFG)["on"] else "") + "Якщо плани зміняться — /skasuvaty.",
+         inline([[btn("Мій запис", "act:mybooking")], [btn("← Меню", "act:menu")]]))
     return True
 
 
@@ -2556,6 +2836,19 @@ def start_time_step(chat_id, message_id, d):
     screen_days(chat_id, message_id, d)
 
 
+BOOKING = ("svc:", "mbook:", "msvc:", "wsvc:", "cal:", "day:", "time:", "who:", "mst:", "data:")
+STOP_SAY = "Запис тимчасово призупинено. Зателефонуйте нам"
+GONE_SAY = "Цей бот більше не працює."
+
+
+def stopped():
+    return bool(slots.zone(CFG).get("stop"))
+
+
+def killed():
+    return bool(slots.zone(CFG).get("kill"))
+
+
 def handle_callback(cq):
     chat_id = cq["message"]["chat"]["id"]
     message_id = cq["message"]["message_id"]
@@ -2564,6 +2857,13 @@ def handle_callback(cq):
         message_id = None
     data = cq.get("data", "")
     call("answerCallbackQuery", callback_query_id=cq["id"])
+    if killed():
+        send(chat_id, GONE_SAY)
+        return
+    if stopped() and (data == "act:book" or data.startswith(BOOKING)):
+        clear_state(chat_id)
+        show(chat_id, message_id, STOP_SAY + tel_tail() + ".", inline([[btn("Контакти", "act:contacts")], [btn("← Меню", "act:menu")]]))
+        return
     step, d = get_state(chat_id)
 
     if data == "act:menu":
@@ -2605,7 +2905,7 @@ def handle_callback(cq):
             return
         d = {"service_id": sid, "service_name": s["name"],
              "master_id": mid, "master_name": m["name"],
-             "price": price_of(sid, m), "minutes": duration_of(sid)}
+             "price": price_of(sid, m), "minutes": duration_of(sid, m)}
         start_time_step(chat_id, message_id, d)
 
     elif data.startswith("wsvc:"):
@@ -2621,7 +2921,7 @@ def handle_callback(cq):
             # поки людина обирала послугу, годину могли зайняти; буває й так,
             # що послуга довша за вільний проміжок
             d2 = {"service_id": sid, "service_name": sv["name"],
-                  "minutes": duration_of(sid), "day": want[:10],
+                  "minutes": duration_of(sid, master_by_id(mid) if mid else None), "day": want[:10],
                   "ym": want[:7]}
             if mid:
                 m = master_by_id(mid)
@@ -2638,7 +2938,7 @@ def handle_callback(cq):
             return
         m = master_by_id(mid) if mid else None
         d.update({"service_id": sid, "service_name": sv["name"],
-                  "minutes": duration_of(sid), "slot": want,
+                  "minutes": duration_of(sid, m), "slot": want,
                   "price": price_of(sid, m)})
         show(chat_id, message_id, "<b>%s</b>%s\n%s"
              % (sv["name"], (" · " + d["master_name"])
@@ -2672,7 +2972,6 @@ def handle_callback(cq):
         if not d.get("slot") or not d.get("phone"):
             screen_menu(chat_id, message_id)
             return
-        apply_repeat_discount(d, True)
         show(chat_id, message_id, "Дані підтверджено.")
         fr = cq.get("from") or {}
         confirm(chat_id, d, fr.get("username", ""),
@@ -2709,6 +3008,7 @@ def handle_callback(cq):
         d["master_id"] = m["id"]
         d["master_name"] = m["name"]
         d["price"] = price_of(d["service_id"], m)
+        d["minutes"] = duration_of(d["service_id"], m)
         start_time_step(chat_id, message_id, d)
 
     elif data == "nop":
@@ -2722,18 +3022,18 @@ def handle_callback(cq):
         if row["paid"]:
             send(chat_id, "Цей запис уже позначено оплаченим.")
             return
+        if row["status"] != "new":
+            send(chat_id, "Цей запис уже знято. Якщо ви переказали гроші — зателефонуйте нам%s." % tel_tail(),
+                 inline([[btn("Записатися", "act:book")], [btn("Контакти", "act:contacts")]]))
+            return
+        if row["rec_ask"]:
+            send(chat_id, "Заклад просить квитанцію. Прикріпіть її сюди: файл із банку або скрін екрана.")
+            return
+        said(bid)
         show(chat_id, message_id,
              "Дякуємо. Передали адміністратору — щойно побачить надходження, "
              "підтвердить оплату.")
-        for tgt, mid in notify(
-                "<b>Клієнт каже, що оплатив</b>\nЗапис #%d · %s\n%s · %s\n"
-                "Передоплата: %s"
-                % (bid, row["service"], row["name"], row["phone"],
-                   money(row["deposit"] or 0)),
-                inline([[btn("Підтвердити оплату", "payok:%d" % bid),
-                         btn("Ні, не бачу", "payno:%d" % bid)]]),
-                client_chat=chat_id, booking_id=bid):
-            remember_pay_msg(bid, tgt, mid)
+        ask_team_paid(row, chat_id)
 
     elif data == "wbsend":
         if chat_id not in team_chats():
@@ -2744,9 +3044,36 @@ def handle_callback(cq):
 
     elif data.startswith("fb:"):
         _, bid, stars = data.split(":")
+        row = booking_of(int(bid))
+        if not row or row["chat_id"] != chat_id or not 1 <= int(stars) <= 5:
+            return
+        if row["rating"]:                    # другий дотик по старому повідомленню
+            show(chat_id, message_id, "Вашу оцінку вже записали. Дякуємо!", inline([[btn("← Меню", "act:menu")]]))
+            return
         row = save_rating(int(bid), int(stars))
         if row:
             thanks_for_rating(chat_id, message_id, row, int(stars))
+
+    elif data.startswith("miss:"):
+        row = booking_of(int(data[5:])) if chat_id in team_chats() else None
+        if row and row["status"] == "new":
+            with db() as conn:
+                conn.execute("UPDATE bookings SET miss=1-IFNULL(miss,0) WHERE id=?", (row["id"],))
+            miss_refresh(row["slot"][:10])
+
+    elif data.startswith("revhide:") or data.startswith("revshow:"):
+        if chat_id not in team_chats():
+            return
+        bid, hide = int(data[8:]), data.startswith("revhide:")
+        with db() as conn:
+            conn.execute("UPDATE bookings SET text_hide=? WHERE id=?", (1 if hide else 0, bid))
+        row = booking_of(bid)
+        if row:
+            edit(chat_id, message_id, "<b>Відгук: %s з 5</b>\n%s\n\n%s\n\n<i>%s</i>"
+                 % (row["rating"], visit_line(row), esc_html(row["rating_text"] or ""),
+                    "Текст сховано. Оцінка на сайті лишилась." if hide else "Текст знову видно на сайті."),
+                 inline([[btn("Показати текст" if hide else "Сховати текст на сайті",
+                              ("revshow:%d" if hide else "revhide:%d") % bid)]]))
 
     elif data == "nomail":
         with db() as conn:
@@ -2768,6 +3095,13 @@ def handle_callback(cq):
             # Хтось уже встиг: кнопки прибираємо, другого разу не зараховуємо.
             close_pay_buttons(bid, "Оплату запису #%d вже підтверджено." % bid)
             return
+        if before["status"] != "new":
+            close_pay_buttons(bid, "Запис #%d уже знято або скасовано. Якщо гроші надійшли — поверніть їх "
+                                   "або запишіть клієнта ще раз." % bid)
+            return
+        if not take_paid(bid):               # тієї ж миті натиснули в кабінеті
+            close_pay_buttons(bid, "Оплату запису #%d вже підтверджено." % bid)
+            return
         mark_paid(bid, by_admin=True)
         close_pay_buttons(bid, "Оплату запису #%d підтвердив %s."
                           % (bid, who(cq.get("from") or {})))
@@ -2783,11 +3117,10 @@ def handle_callback(cq):
         if row["paid"]:
             close_pay_buttons(bid, "Оплату запису #%d вже підтверджено." % bid)
             return
-        send(row["chat_id"],
-             "Оплату поки не видно. Якщо ви вже платили — надішліть, будь ласка, "
-             "квитанцію сюди, адміністратор перевірить вручну.")
-        close_pay_buttons(bid, "Запис #%d: %s не бачить надходження, "
-                               "клієнта попросили надіслати квитанцію."
+        if row["status"] != "new" or not pay_reject(row):
+            close_pay_buttons(bid, "Запис #%d уже змінили в кабінеті." % bid)
+            return
+        close_pay_buttons(bid, "Запис #%d: %s просить у клієнта квитанцію."
                           % (bid, who(cq.get("from") or {})))
 
     elif data.startswith("willcome:"):
@@ -2795,20 +3128,26 @@ def handle_callback(cq):
         row = booking_of(bid)
         if not row or row["chat_id"] != chat_id:
             return
-        show(chat_id, message_id, "Дякуємо, чекаємо вас %s."
-             % pretty_slot(row["slot"]))
+        if row["status"] != "new":
+            show(chat_id, message_id, "Цей запис уже скасовано.", inline([[btn("Записатися", "act:book")]]))
+            return
+        with db() as conn:
+            conn.execute("UPDATE bookings SET sure=1 WHERE id=?", (bid,))
+        show(chat_id, message_id, "Дякуємо, чекаємо вас %s." % pretty_slot(row["slot"]),
+             inline([[btn("Мій запис", "act:mybooking")]]))
 
     elif data.startswith("unbook:"):
         bid = int(data[7:])
         row = booking_of(bid)
-        if not row or row["chat_id"] != chat_id:
+        if not row or row["chat_id"] != chat_id or row["status"] != "new":
             return
-        with db() as conn:
-            conn.execute("UPDATE bookings SET status='cancelled' WHERE id=?", (bid,))
-        show(chat_id, message_id, "Запис #%d скасовано, час звільнено." % bid)
-        notify("<b>Скасування #%d</b>\n%s\n%s"
-               % (bid, row["service"], pretty_slot(row["slot"])),
-               client_chat=chat_id, booking_id=bid)
+        if late_cancel(chat_id, row):
+            return
+        tail = cancel_own(row)
+        show(chat_id, message_id, "Запис #%d скасовано, час звільнено.%s" % (bid, tail))
+        notify("<b>Скасування #%d</b>\n%s\n%s%s"
+               % (bid, row["service"], pretty_slot(row["slot"]), refund_note(row)),
+               client_chat=chat_id, booking_id=bid, kind="cancel", row=row)
         sheet_send(bid, "Скасування")
 
     elif data.startswith("cal:"):
@@ -2833,7 +3172,7 @@ def handle_callback(cq):
         if not d.get("service_id"):
             screen_menu(chat_id, message_id)
             return
-        if slot in occupied(d.get("master_id", "")):
+        if slot not in [x for x, _ in free_times(slot[:10], d.get("master_id", ""), d["service_id"])]:
             screen_times(chat_id, message_id, d)
             return
         d["slot"] = slot
@@ -2844,42 +3183,95 @@ def handle_callback(cq):
         after_slot(chat_id, None, d)
 
 
-def handle_proof(chat_id, msg, username):
-    """Клієнт надіслав скрін або квитанцію про оплату.
+def due_booking(chat_id):
+    """Запис клієнта, за який чекаємо передоплату: спершу той, де просили квитанцію."""
+    with db() as conn:
+        return conn.execute("SELECT * FROM bookings WHERE chat_id=? AND status='new' AND slot >= ? AND deposit>0 AND IFNULL(paid,0)=0"
+                            " ORDER BY rec_ask IS NULL, slot LIMIT 1", (chat_id, now().isoformat(timespec="minutes"))).fetchone()
 
-    Без цього бот просив би доказ і мовчки його ігнорував. Пересилаємо
-    адміну разом із кнопками підтвердження — йому лишається один дотик.
-    """
-    row = active_booking(chat_id)
-    if not row or not (row["deposit"] or 0):
-        send(chat_id, "Дякуємо, але зараз цей файл нема до чого прикласти. "
-                      "Якщо це про оплату — відкрийте свій запис у меню.",
+
+def fetch_file(msg):
+    """Фото чи документ із повідомлення → тимчасовий файл. Помилка — ValueError з текстом для клієнта."""
+    doc = msg.get("document")
+    if doc and not ((doc.get("mime_type") or "").startswith("image/") or doc.get("mime_type") == "application/pdf"):
+        raise ValueError("Підходить фото, скрін (JPG, PNG) або PDF.")
+    f = doc or msg["photo"][-1]
+    if (f.get("file_size") or 0) > 10 * 1024 * 1024:
+        raise ValueError("Файл завеликий: до 10 МБ.")
+    info = call("getFile", file_id=f["file_id"])
+    if not isinstance(info, dict) or not info.get("file_path"):
+        raise ValueError("Не вдалося отримати файл. Надішліть його ще раз.")
+    fd, path = tempfile.mkstemp(prefix="rec-")
+    try:
+        with os.fdopen(fd, "wb") as out, urllib.request.urlopen(
+                "https://api.telegram.org/file/bot%s/%s" % (CFG["token"], urllib.parse.quote(info["file_path"])), timeout=60) as src:
+            left = 10 * 1024 * 1024
+            while left > 0:
+                chunk = src.read(min(left, 1 << 16))
+                if not chunk:
+                    break
+                out.write(chunk)
+                left -= len(chunk)
+    except OSError:                                  # у помилці може бути адреса з токеном — у журнал її не пишемо
+        os.remove(path)
+        raise ValueError("Не вдалося отримати файл. Надішліть його ще раз.")
+    return path
+
+
+def team_receipt(row, username=""):
+    """Квитанція всім, хто вирішує щодо оплат: файл і під ним дві кнопки."""
+    import media
+    path = media.rec_path(os.path.dirname(HERE), os.path.basename(HERE), row["rec"] or "")
+    blob = read_file(path) if path else None
+    text = ("<b>Квитанція від клієнта</b>\nЗапис #%d · %s\n%s\n%s · %s%s\nПередоплата: %s"
+            % (row["id"], row["service"], pretty_slot(row["slot"]), plain_name(row["name"]), row["phone"],
+               ("\n@" + username) if username else "", money(row["deposit"] or 0)))
+    kb = inline([[btn("Підтвердити оплату", "payok:%d" % row["id"])], [btn("Попросити іншу квитанцію", "payno:%d" % row["id"])]])
+    tkey, client = new_tkey(), row["chat_id"] if (row["chat_id"] or 0) > 0 else None
+    for chat in team_for("pay", row):
+        if blob:
+            pdf = path.endswith(".pdf")
+            multipart("sendDocument" if pdf else "sendPhoto", {"chat_id": str(chat)},
+                      {"document" if pdf else "photo": ("kvytanciya-%d%s" % (row["id"], path[-4:]), blob)})
+        res = send(chat, text, kb)
+        if isinstance(res, dict) and res.get("message_id"):
+            remember_pay_msg(row["id"], chat, res["message_id"])
+            if client:
+                remember_thread(chat, res["message_id"], client, row["id"], tkey, text)
+
+
+def handle_proof(chat_id, msg, username):
+    """Клієнт надіслав квитанцію: файл або скрін. Зберігаємо її для кабінету й передаємо команді."""
+    row = due_booking(chat_id)
+    if not row:
+        paid = active_booking(chat_id)
+        send(chat_id, "Цей запис уже оплачено — надсилати нічого не треба." if paid and paid["deposit"] and paid["paid"] else
+             "Дякуємо, але зараз цей файл нема до чого прикласти. Якщо це про оплату — відкрийте свій запис у меню.",
              inline([[btn("← Меню", "act:menu")]]))
         return
-    if row["paid"]:
-        send(chat_id, "Цей запис уже оплачено — надсилати нічого не треба.",
-             inline([[btn("Мій запис", "act:mybooking")]]))
+    import media
+    path = None
+    try:
+        path = fetch_file(msg)
+        fn = media.save_receipt(os.path.dirname(HERE), os.path.basename(HERE), path)
+    except ValueError as e:
+        send(chat_id, str(e))
         return
-
-    send(chat_id, "<b>Отримали.</b> Передали адміністратору — щойно перевірить, "
-                  "підтвердить оплату.",
+    finally:
+        if path and os.path.exists(path):
+            os.remove(path)
+    with db() as conn:
+        ok = kab_mod().take_receipt(conn, row["id"], fn, now().isoformat(timespec="seconds"))
+    old = media.rec_path(os.path.dirname(HERE), os.path.basename(HERE), (row["rec"] or "") if ok else fn)
+    if old and os.path.exists(old):
+        os.remove(old)
+    if not ok:
+        send(chat_id, "Цей запис уже змінили. Відкрийте його в меню.", inline([[btn("Мій запис", "act:mybooking")]]))
+        return
+    close_pay_buttons(row["id"], "Запис #%d: клієнт надіслав квитанцію." % row["id"])
+    send(chat_id, "<b>Отримали.</b> Перевіримо надходження й підтвердимо оплату. Час за вами.",
          inline([[btn("Мій запис", "act:mybooking")]]))
-    tkey = new_tkey()
-    for admin in team_chats():
-        call("copyMessage", chat_id=admin, from_chat_id=chat_id,
-             message_id=msg["message_id"])
-        res = send(admin, "<b>Клієнт надіслав підтвердження оплати</b>\n"
-                    "Запис #%d · %s\n%s\n%s · %s%s\nПередоплата: %s"
-             % (row["id"], row["service"], pretty_slot(row["slot"]),
-                row["name"], row["phone"],
-                ("\n@" + username) if username else "",
-                money(row["deposit"] or 0)),
-             inline([[btn("Підтвердити оплату", "payok:%d" % row["id"]),
-                      btn("Ні, не бачу", "payno:%d" % row["id"])]]))
-        if isinstance(res, dict) and res.get("message_id"):
-            remember_thread(admin, res["message_id"], chat_id, row["id"],
-                            tkey, res.get("text"))
-            remember_pay_msg(row["id"], admin, res["message_id"])
+    team_receipt(booking_of(row["id"]), username)
 
 
 def esc_html(text):
@@ -3061,6 +3453,9 @@ def handle_message(msg):
     if kind == "channel":
         print("канал %s: бот у каналі не працює" % chat_id)
         return
+    if killed():
+        send(chat_id, GONE_SAY)
+        return
     username = msg.get("from", {}).get("username", "")
     text = (msg.get("text") or "").strip()
     contact = msg.get("contact")
@@ -3076,7 +3471,7 @@ def handle_message(msg):
         return
 
     step, d = get_state(chat_id)
-    is_admin = chat_id in CFG.get("admin_ids", [])
+    is_admin = chat_id in team_chats() or any(s["tg_chat"] == chat_id for s in staff_links())
 
     # Власник відповів прямо в себе в чаті з ботом, а не в групі.
     reply = msg.get("reply_to_message")
@@ -3088,6 +3483,9 @@ def handle_message(msg):
         payload = text.split(None, 1)[1].strip()
         if payload.startswith("p-") and open_claim(chat_id, payload[2:],
                                                    msg.get("from")):
+            return
+        if payload.startswith("s-"):            # працівник підключає особисті сповіщення
+            staff_join(chat_id, payload[2:], msg.get("from"))
             return
         if open_slot_from_link(chat_id, payload):
             return
@@ -3116,27 +3514,36 @@ def handle_message(msg):
 
     if text == "/skasuvaty":
         with db() as conn:
-            row = conn.execute(
-                "SELECT id, service, slot, master_name FROM bookings "
-                "WHERE chat_id=? AND status='new' ORDER BY id DESC LIMIT 1",
-                (chat_id,)).fetchone()
-            if not row:
-                send(chat_id, "Активних записів нема.")
-                return
-            conn.execute("UPDATE bookings SET status='cancelled' WHERE id=?",
-                         (row["id"],))
-        send(chat_id, "Запис #%d скасовано. Час звільнено." % row["id"])
-        notify("<b>Скасування #%d</b>\n%s%s\n%s"
+            rows = conn.execute(
+                "SELECT * FROM bookings "
+                "WHERE chat_id=? AND status='new' AND slot >= ? ORDER BY slot LIMIT 10",
+                (chat_id, now().isoformat(timespec="minutes"))).fetchall()
+        if not rows:
+            send(chat_id, "Активних записів нема.")
+            return
+        if len(rows) > 1:                    # записів кілька — хай людина сама вкаже, який
+            send(chat_id, "Який запис скасувати?",
+                 inline([[btn("%s · %s" % (pretty_slot(x["slot"]), x["service"]), "unbook:%d" % x["id"])] for x in rows]
+                        + [[btn("← Меню", "act:menu")]]))
+            return
+        row = rows[0]
+        if late_cancel(chat_id, row):
+            return
+        tail = cancel_own(row)
+        send(chat_id, "Запис #%d скасовано. Час звільнено.%s" % (row["id"], tail))
+        notify("<b>Скасування #%d</b>\n%s%s\n%s%s"
                % (row["id"], row["service"],
                   (" · " + row["master_name"]) if row["master_name"] else "",
-                  pretty_slot(row["slot"])),
-               client_chat=chat_id, booking_id=row["id"])
+                  pretty_slot(row["slot"]), refund_note(row)),
+               client_chat=chat_id, booking_id=row["id"], kind="cancel", row=row)
         sheet_send(row["id"], "Скасування")
         return
 
     if step == "fb_text" and text:
-        pass_complaint(chat_id, d.get("bid"), text, username)
-        return
+        if not text.startswith("/") and time.time() - (d.get("at") or 0) < 6 * 3600:
+            save_comment(chat_id, d.get("bid"), text)
+            return
+        clear_state(chat_id)                 # команда або минуло багато часу — це вже не відгук
 
     if text.split("@")[0].lower() in ("/vilni", "/вільні"):
         fb = free_button()
@@ -3287,13 +3694,6 @@ def handle_message(msg):
             send(chat_id, "Схоже, це не номер. Напишіть у форматі +380...")
             return
         d["phone"] = phone.strip()[:30]
-        # Знижку вирішуємо тут, бо аж тепер видно, кого саме записують:
-        # себе чи іншу людину, і чи була вона у нас раніше.
-        if d.get("for") == "other":
-            seen = last_visit(phone=d["phone"])
-        else:
-            seen = last_visit(chat_id=chat_id)
-        apply_repeat_discount(d, bool(seen))
         confirm(chat_id, d, username)
         return
 
@@ -3452,17 +3852,38 @@ def publish_commands():
          scope={"type": "all_chat_administrators"})
 
 
+def site_loop():
+    """Те, що зробили на сайті й у кабінеті, доходить у Telegram за 1–2 секунди, а не після довгого опитування."""
+    while True:
+        try:
+            announce_tick()
+            web_events_tick()
+        except Exception:
+            traceback.print_exc()
+            time.sleep(5)
+        time.sleep(1.5)
+
+
 def main():
     tag = os.path.basename(HERE)
     sys.stdout = TaggedStream(sys.stdout, tag)
     sys.stderr = TaggedStream(sys.stderr, tag)
+    global POLL_ERR
 
     init_db()
+    if not CFG["token"]:
+        return quiet()
     me = call("getMe")
-    if not me:
-        sys.exit("Не вдалося підключитися до Telegram. Перевірте токен і мережу.")
+    while not me:                            # немає мережі або ключ скасували — чекаємо; новий ключ підхопить run_all.py
+        tgbot.beat(HERE, POLL_ERR or "net")
+        if POLL_ERR == "key":
+            chores()
+        time.sleep(15)
+        me = call("getMe")
     if me.get("username"):
         set_setting("bot_username", me["username"])
+        set_setting("bot_name", me.get("first_name") or "")
+    tgbot.beat(HERE)
     print("Бот @%s запущений. Майстрів: %d. Ctrl+C щоб зупинити."
           % (me.get("username"), len(masters())))
 
@@ -3470,18 +3891,19 @@ def main():
 
     publish_commands()
 
+    threading.Thread(target=site_loop, daemon=True).start()
+    threading.Thread(target=face_loop, daemon=True).start()
+
     offset = drop_backlog()
     while True:
         try:
+            POLL_ERR = "net"
             updates = call("getUpdates", _timeout=45, offset=offset, timeout=25,
                            allowed_updates=["message", "callback_query",
                                             "pre_checkout_query",
                                             "my_chat_member"])
-            reminders_tick()
-            feedback_tick()
-            announce_tick()
-            web_events_tick()
-            sheet_flush()
+            tgbot.beat(HERE, POLL_ERR if updates is None else "")
+            chores()
             if updates is None:
                 time.sleep(3)
                 continue
@@ -3495,6 +3917,47 @@ def main():
         except Exception:
             traceback.print_exc()
             time.sleep(5)
+
+
+def chores():
+    """Те, що бот робить за часом. Закладу без бота це теж потрібно: неоплачені записи знімаються, таблиця пишеться."""
+    if not killed():
+        reminders_tick()
+        feedback_tick()
+        unpaid_tick()
+        miss_tick()
+        day_tick()
+        sheet_flush()
+
+
+def quiet():
+    """Заклад без бота."""
+    set_setting("bot_username", "")
+    print("Бота не підключено: працюють лише записи й таблиця.")
+    threading.Thread(target=site_loop, daemon=True).start()
+    while True:
+        try:
+            chores()
+        except Exception:
+            traceback.print_exc()
+        time.sleep(20)
+
+
+def face_loop():
+    """Назва й опис бота — зі сторінки закладу. Telegram дозволяє міняти їх рідко, тому лише коли справді змінилось."""
+    while True:
+        try:
+            f = tgbot.face(os.path.dirname(HERE), os.path.basename(HERE), CFG)
+            mark = CFG["token"].split(":")[0] + json.dumps(f, ensure_ascii=False)
+            if setting("bot_face") != mark and not killed():
+                set_setting("bot_face", mark)
+                if call("setMyName", name=f["n"]):
+                    set_setting("bot_name", f["n"])
+                call("setMyShortDescription", short_description=f["s"])
+                call("setMyDescription", description=f["d"])
+        except Exception:
+            traceback.print_exc()
+        time.sleep(60)
 
 
 if __name__ == "__main__":

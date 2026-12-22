@@ -28,6 +28,7 @@ IMG = {"cada78102277e6446906568256cdd7ca": "hero.webp", "4e188dfe8aea30c8ed07af8
 for h, f in IMG.items():
     markup = markup.replace("/_blob/" + h, "img/site/" + f)
     script = script.replace("/_blob/" + h, "img/site/" + f)
+markup = re.sub(r"(<img\b[^>]*>)", r"\1</img>", markup)      # інакше все, що після значка, стає його вмістом і не видно
 for tg in ("table", "thead", "tbody", "tr", "td", "th", "img"):
     markup = re.sub(r"<(/?)%s\b" % tg, r"<\1x-%s" % tg, markup)
 
@@ -50,12 +51,22 @@ script = sub1(script, "v.nSave = function () {\n      if (!nReady) return;",
               "v.nSave = function () {\n      if (!nReady) return;\n"
               "      if (__A.live) { __A.add({ day: nDay, time: nf.t, name: nMode === \"new\" ? String(nf.name || \"\").trim() : picked.name,"
               " phone: nMode === \"new\" ? \"+380\" + nPh.d : picked.phone, svc: svcPicked.name, m: mShort,"
-              " com: String(nf.com || \"\").trim(), dep: depOn ? depN : 0, paid: depOn && !!nf.paid }); return; }")
+              " com: String(nf.com || \"\").trim(), dep: depOn ? depN : 0, paid: depOn && !!nf.paid, price: priceN === autoP ? null : priceN }); return; }")
 script = sub1(script, "v.qzSave = function () {\n      if (!qReady) return;",
               "v.qzSave = function () {\n      if (!qReady) return;\n"
               "      if (__A.live) { __A.add({ day: qDay, time: QZ.t, name: qPerson ? qPerson.name : qq.replace(/^@/, \"\"),"
               " phone: qPerson ? qPerson.phone : \"\", svc: qS.name, m: String(qM.name).split(\" \")[0], com: \"з директу\", qz: 1 }); return; }")
 
+script = sub1(script, "return { name: dispOf(t.name) + (own ? \" · це ви\" : \"\"),", "return { _nm: t.name, name: dispOf(t.name) + (own ? \" · це ви\" : \"\"),")
+markup = sub1(markup, "УЛЮБЛЕНІ КЛІЄНТИ", "УЛЮБЛЕНІ КЛІЄНТИ · СКОРО")
+# «Мої роботи» і фото профілю — справжні файли
+script = sub1(script, "    var avaWho = other ? ed.name : WHO.name;", "    var avaWho = other ? ed.name : WHO.name;\n    v._avaWho = avaWho;")
+script = sub1(script, "    var wWho = other ? ed.name : WHO.name;", "    var wWho = other ? ed.name : WHO.name;\n    v._wWho = wWho;")
+script = sub1(script, "    var wAdd = function (kind) {\n      return function () {\n        if (wList.length >= WMAX) { me.setState({ dd: null }); return; }",
+              "    var wAdd = function (kind) {\n      return function () {\n        if (wList.length >= WMAX) { me.setState({ dd: null }); return; }\n"
+              "        if (__A.live) { me.setState({ dd: null }); __A.addWork(kind, wWho); return; }")
+script = sub1(script, "    var avaMake = function (src) {\n      return function () {",
+              "    var avaMake = function (src) {\n      return function () {\n        if (__A.live) { me.setState({ dd: null }); __A.addAva(src, avaWho); return; }")
 markup = sub1(markup, " · сьогодні {{todayN}}, вільних годин 3", " · сьогодні {{todayN}}")
 script = sub1(script, "    v.pNoteSave = function () {\n      if (!pnDirty) return;",
               "    v.pNoteSave = function () {\n      if (!pnDirty) return;\n      if (__A.live) { __A.note(pid0, pnDraft.trim()); return; }")
@@ -65,8 +76,8 @@ script = sub1(script, "    var kMake = function (then) {",
               " tg: String(nf.tg || \"\").trim(), ig: String(nf.ig || \"\").trim(), note: String(nf.note || \"\").trim(),"
               " sex: nf.sex || \"ч\", then: then }); return; }")
 # «Оплати»: лише те, що справді оплачено або чекає передоплати (майбутній візит — ще не оплата)
-script = sub1(script, "pays: mine.filter(function (x) { return x.b !== 2; })",
-              "pays: mine.filter(function (x) { return x.b !== 2 && (x.d < TODAY || x.st === \"оплачено\" || x.b === 1); })")
+script = sub1(script, ".filter(function (x) { return x.b !== 2; }).slice(0, 3)",
+              ".filter(function (x) { return x.b !== 2 && (x.end || x.st === \"оплачено\" || x.b === 1); }).slice(0, 3)")
 # фото сторінки — на сервер (три розміри WEBP), а не в браузер
 script = sub1(script, "      var read = function (file, minW, done) {\n        if (!file) return;",
               "      var read = function (file, minW, done) {\n        if (!file) return;\n"
@@ -84,11 +95,10 @@ markup = markup[:k] + ('<sc-if value="{{pcLogoImgOn}}" hint-placeholder-val="{{f
 k = markup.index('<div class="main"')
 k = markup.index(">", k) + 1
 markup = markup[:k] + """
-        <div class="kdemo" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:12px;color:var(--dim,#9AAAA1)">
-          <span>Демо — увійти як:</span>
-          <sc-for list="{{demoRoles}}" as="o"><div onClick="{{o.pick}}" style="{{o.css}}">{{o.n}}</div></sc-for>
+        <div class="{{topCls}}">
+          <sc-for list="{{lookBtns}}" as="l"><div class="{{l.cls}}" onClick="{{l.pick}}">{{l.n}}</div></sc-for>
           <a href="{{siteHref}}" target="_blank" rel="noopener" style="margin-left:auto;color:var(--accT,#C8A24A);font-size:13px">Сторінка закладу</a>
-          <div onClick="{{logout}}" style="cursor:pointer;font-size:13px;color:var(--dim,#9AAAA1);padding:6px 8px">Вийти</div>
+          <div class="kout" onClick="{{logout}}">Вийти</div>
         </div>
         <div style="{{soonCss}}">{{soonTxt}}</div>
 """ + markup[k:]
@@ -97,6 +107,7 @@ e = markup.index("</sc-for>", k)
 markup = markup[:e] + """
                 <div style="{{b.actCss}}">
                   <div style="font-size:12px;color:var(--dim,#9AAAA1);align-self:center;margin-right:6px">{{b.srcTxt}}</div>
+                  <div onClick="{{b.payGo}}" style="{{b.payCss}}">{{b.payTxt}}</div>
                   <div onClick="{{b.moveGo}}" style="{{b.moveCss}}">{{b.moveTxt}}</div>
                   <div onClick="{{b.cancelGo}}" style="{{b.cancelCss}}">{{b.cancelTxt}}</div>
                 </div>
@@ -111,8 +122,37 @@ markup = markup[:e] + """
                   <div onClick="{{b.mvSave}}" style="{{b.mvSaveCss}}">{{b.mvSaveTxt}}</div>
                 </div>
               """ + markup[e:]
+# «Відкрити «Вміст»» працює й у блоках, які ще «скоро»
+markup, n_ = re.subn(r'<(div|span)((?: class="[^"]*")?)((?: style="[^"]*")?) onClick="\{\{pcToInfo\}\}"', lambda m: "<%s%s%s onClick=\"{{pcToInfo}}\"" % (m.group(1), m.group(2)[:-1] + ' nlive"' if m.group(2) else ' class="nlive"', m.group(3)), markup)
+assert n_ >= 1, n_
 css += "\n/* на сайті: без макета браузера */\n.win>div:first-child{display:none !important}\n"
 
+
+FIXEL = "".join("@font-face{font-family:'Fixel Text';font-weight:%d;font-display:swap;src:url(https://cdn.jsdelivr.net/gh/MacPaw/Fixel@514fd02ea7d70668ed3dd09fb2674ba6f70d61ee/fonts/webfonts/FixelText-%s.woff2) format('woff2')}" % (w, n)
+                for w, n in ((400, "Regular"), (500, "Medium"), (600, "SemiBold"), (700, "Bold")))
+
+# мітка на карті: справжня карта (OpenStreetMap) замість макета
+m0 = markup.index('<div style="position:relative;height:190px;border-radius:calc(10px * var(--rk,1));overflow:hidden;background:var(--bg2,#0E1512)')
+m1 = markup.index("{{pcAddrFull}}</div>", m0) + len("{{pcAddrFull}}</div>")
+m1 = markup.index("</div>", m1) + 6
+markup = markup[:m0] + '<div id="pcmap" data-own="1" style="height:200px;border-radius:calc(10px * var(--rk,1));overflow:hidden;background:var(--bg2,#0E1512);border:1px solid var(--line,#26332C)"></div>' + markup[m1:]
+markup = sub1(markup, "Google ставить мітку за адресою сам. Якщо не на вході — пересуньте.", "{{pcPinHint}}")
+
+# фото послуг: на сервер, як інші фото (а не в памʼять браузера)
+s0 = script.index("var fr = new FileReader();\n            fr.onload = function () { var im = new Image();")
+s1 = script.index("fr.readAsDataURL(f);", s0) + len("fr.readAsDataURL(f);")
+script = script[:s0] + 'window.__A.upPhoto(f, 800, function (u) { set(name, u); }, function (m) { me.setState({ spmsg: m }); });' + script[s1:]
+
+# «Як це бачить клієнт»: справжня сторінка закладу з неопублікованими змінами (iframe керує kab_adapter.js)
+p0 = markup.index('<div style="{{pvWrap}}">')
+d0 = 0
+for m_ in re.finditer(r"<div\b|</div>", markup[p0:]):
+    d0 += 1 if m_.group(0) == "<div" else -1
+    if d0 == 0:
+        p1 = p0 + m_.end(); break
+markup = (markup[:p0] + '<div id="pvbox" data-own="1" style="position:relative;overflow:hidden;margin-top:10px;'
+          'height:calc(100vh - 190px);min-height:440px;border-radius:calc(12px * var(--rk,1));border:1px solid var(--line,#26332C);background:var(--bg2,#0E1512)"></div>'
+          + markup[p1:])
 runtime = open(here + "/runtime.js", encoding="utf-8").read()
 adapter = open(ADAPTER, encoding="utf-8").read()
 html = """<!doctype html>
@@ -124,9 +164,22 @@ html = """<!doctype html>
 <title>Кабінет закладу</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" defer></script>
 <style>
 %s
+%s
 html,body{margin:0;min-height:100%%;background:#0E1512}
+/* смуга прокрутки завжди має місце — сторінка не зсувається, коли вона зʼявляється чи зникає */
+html{overflow-y:scroll;scrollbar-gutter:stable}
+.nsoon{pointer-events:none;user-select:none}.nlive{pointer-events:auto}
+.nsoon:not(:has(.nlive)),.nsoon:has(.nlive)>:not(:has(.nlive)):not(.nlive),.nsoon:has(.nlive)>:has(.nlive)>:not(:has(.nlive)):not(.nlive){opacity:.5}.nsoon .cardttl::after{content:" · СКОРО"}.nsoon .nsl::after{content:" · скоро"}
+.kdemo{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:12px;color:var(--dim,#9AAAA1)}.kout{cursor:pointer;font-size:13px;line-height:1.3;color:var(--bad,#D98A7A);padding:6px 0 6px 10px}@media (hover:hover){.kout:hover{text-decoration:underline;text-underline-offset:3px}}
+/* справжній заклад: рядка з ролями немає, посилання — у верхньому правому куті, вміст починається від верхньої лінії */
+.main{position:relative}.kdemo.solo{margin-bottom:0}@media (min-width:760px){.kdemo.solo{position:absolute;right:calc(24px * var(--dk,1));top:calc(16px * var(--dk,1));z-index:3}.kdemo.solo+div{margin-right:220px}.main:has(.kdemo.solo) div:has(>div>.scrttl):is([style*="display:flex"]):not([style*="column"]){min-height:62px;align-items:flex-start !important}.main:has(.kdemo.solo) div:has(>div>.scrttl):is([style*="display:flex"]):not([style*="column"])>:not(:has(>.scrttl)){align-self:flex-end}}
+.lkb{display:inline-flex;align-items:center;height:28px;padding:0 11px;box-sizing:border-box;border:1px solid var(--line3,#33433B);border-radius:calc(8px * var(--rk,1));font-size:12px;color:var(--ink,#E8E3D8);cursor:pointer}.lkb.on{background:var(--acc,#C8A24A);border-color:var(--acc,#C8A24A);color:var(--onacc,#101914);font-weight:600;cursor:default}
+.galtile{cursor:pointer}[data-cmp=ph] img{cursor:pointer}
+.win{overflow:clip !important}.main{overflow-x:clip !important;overflow-y:visible !important}
 </style>
 </head>
 <body>
@@ -137,6 +190,6 @@ html,body{margin:0;min-height:100%%;background:#0E1512}
 <script>%s</script>
 </body>
 </html>
-""" % (css, markup, runtime, script.replace("</script", "<\\/script"), adapter)
+""" % (FIXEL, css, markup, runtime, script.replace("</script", "<\\/script"), adapter)
 open(OUT, "w", encoding="utf-8").write(html)
 print("ok", len(html))

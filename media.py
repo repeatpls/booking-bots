@@ -138,9 +138,9 @@ def _encode(d, mid, src):
             raise RuntimeError(r.stderr.decode("utf-8", "replace")[-300:])
         os.replace(tmp, out)
         r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "0.5", "-i", out, "-frames:v", "1",
-                            "-vf", "scale='min(1200,iw)':-2", poster + ".png"], capture_output=True, timeout=60)
+                            "-vf", "scale='min(720,iw)':-2", poster + ".png"], capture_output=True, timeout=60)
         if r.returncode == 0 and Image is not None:
-            Image.open(poster + ".png").convert("RGB").save(poster, "WEBP", quality=80)
+            Image.open(poster + ".png").convert("RGB").save(poster, "WEBP", quality=76, method=5)
         st = {"state": "ready", "src": mid + ".mp4", "poster": (mid + "-poster.webp") if os.path.exists(poster) else ""}
     except Exception as e:
         st = {"state": "error", "error": "Не вдалося обробити відео. Спробуйте інший файл."}
@@ -159,6 +159,42 @@ def job(mid):
     with _lock:
         j = _jobs.get(mid)
         return dict(j) if j else None
+
+
+REC_MAX = 10 * 1024 * 1024
+REC_RE = re.compile(r"^[a-f0-9]{24}\.(jpg|pdf)$")
+
+
+def rec_path(clients, name, fn):
+    """Квитанції лежать окремо від фото сторінки: їх віддає лише кабінет — власнику й адміністратору."""
+    return os.path.join(clients, name, "receipts", fn) if REC_RE.match(fn or "") else ""
+
+
+def save_receipt(clients, name, raw_path):
+    """Скрін (JPG, PNG, WEBP) або PDF → імʼя файлу. Картинку перезберігаємо: без геомітки й зайвого всередині."""
+    if os.path.getsize(raw_path) > REC_MAX:
+        raise ValueError("Файл завеликий: до 10 МБ.")
+    d = os.path.join(clients, name, "receipts")
+    os.makedirs(d, exist_ok=True)
+    with open(raw_path, "rb") as f:
+        head = f.read(1024)
+    if head.lstrip()[:5] == b"%PDF-":
+        fn = secrets.token_hex(12) + ".pdf"
+        shutil.copyfile(raw_path, os.path.join(d, fn))
+        return fn
+    if Image is None:
+        raise ValueError("Надішліть, будь ласка, PDF.")
+    try:
+        im = Image.open(raw_path)
+        if im.format not in ("JPEG", "PNG", "WEBP", "MPO"):
+            raise ValueError
+        im = ImageOps.exif_transpose(im).convert("RGB")
+    except Exception:
+        raise ValueError("Підходить фото, скрін (JPG, PNG) або PDF.")
+    im.thumbnail((2000, 4000))
+    fn = secrets.token_hex(12) + ".jpg"
+    im.save(os.path.join(d, fn), "JPEG", quality=85, optimize=True)
+    return fn
 
 
 def receive(rfile, length, limit):

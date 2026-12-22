@@ -86,6 +86,7 @@
       if (!a) { live.appendChild(b); b = nextB; continue; }
       if (a.nodeType === b.nodeType && (a.nodeType === 3 || (a.tagName === b.tagName))) {
         if (a.nodeType === 3) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; }
+        else if (a.id && a.id === b.id && b.hasAttribute("data-own")) { /* вузол живе своїм життям (карта) */ }
         else { patchEl(a, b); morph(a, b); }
         a = a.nextSibling;
       } else {

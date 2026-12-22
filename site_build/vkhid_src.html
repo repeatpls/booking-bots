@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Вхід у кабінет</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Bitter:wght@400;500;600&family=Commissioner:wght@400;500;600&display=swap');
+/*CSS*/
+html,body{margin:0;min-height:100%;background:var(--bg,#0E1512);color:var(--ink,#E8E3D8)}
+body{font-family:var(--fnt,'Fixel Text'),-apple-system,'Segoe UI',Roboto,sans-serif}
+.vk{min-height:100vh;min-height:100dvh}
+input:focus{outline:none;border-color:var(--acc,#C8A24A) !important}
+button:focus-visible,a:focus-visible{outline:2px solid var(--accT,#E0BC63);outline-offset:3px}
+.btn[disabled]{opacity:.6;cursor:default}
+.brand{margin-bottom:20px}
+.brand img{width:42px;height:42px;border-radius:9px;object-fit:contain;flex:none}
+.biz img{width:40px;height:40px;border-radius:10px;object-fit:contain;flex:none}
+[hidden]{display:none !important}
+</style>
+</head>
+<body>
+<main class="vk"><div class="card" id="card" aria-live="polite">
+  <div class="brand" id="brand" hidden><img id="bLogo" alt=""><div><div class="bn" id="bName"></div><div class="bp" id="bPlace"></div></div></div>
+  <noscript>Щоб увійти, увімкніть JavaScript у браузері.</noscript>
+
+  <form id="s-mail" hidden novalidate>
+    <h1 class="h">Вхід у кабінет</h1>
+    <div class="sub">Введіть свою пошту — надішлемо код. Пароль не потрібен.</div>
+    <div class="err" id="note" style="margin-top:14px;font-size:14px;line-height:1.5" hidden></div>
+    <label class="lbl" for="mail">Пошта</label>
+    <input id="mail" class="in" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="name@example.com">
+    <div class="err" id="mailErr" role="alert" hidden></div>
+    <button class="btn" type="submit">Отримати код</button>
+    <div class="sep"></div>
+    <div class="foot">Ви власник і ще не додали пошту? Напишіть <span id="bot">боту свого закладу</span> <b>/kabinet</b> — він надішле посилання для входу.</div>
+  </form>
+
+  <form id="s-code" hidden novalidate>
+    <h1 class="h">Введіть код із листа</h1>
+    <div class="sub">Надіслали код на <b id="mailShow" style="word-break:break-all"></b>. Він діє 10 хвилин.</div>
+    <div class="tip"><b>Не бачите листа?</b> Подивіться у «Спамі» й натисніть там «Це не спам».</div>
+    <label class="lbl" for="code">Код — 6 цифр</label>
+    <input id="code" class="in code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••">
+    <div class="err" id="codeErr" role="alert" hidden></div>
+    <button class="btn" type="submit">Увійти</button>
+    <div class="row"><button class="lnk" type="button" id="other">Інша пошта</button><button class="lnk" type="button" id="again">Надіслати код ще раз</button></div>
+    <div class="sep"></div>
+    <div class="foot">Не допомогло? Перевірте, чи правильна пошта, або попросіть власника надіслати вам посилання для входу.</div>
+  </form>
+
+  <div id="s-pick" hidden>
+    <h1 class="h">Куди заходимо?</h1>
+    <div class="sub">Ваша пошта додана в кількох закладах.</div>
+    <div style="height:8px"></div>
+    <div id="list"></div>
+  </div>
+
+  <div id="s-inv" hidden>
+    <div id="invOk" hidden>
+      <h1 class="h">Вітаємо!</h1>
+      <div class="sub"><b id="who"></b>, ви заходите як <b id="role"></b>.</div>
+      <button class="btn" type="button" id="go">Увійти</button>
+      <div class="err" id="goErr" role="alert" hidden></div>
+      <div class="sep"></div>
+      <div class="foot">Цей пристрій запамʼятаємо на 30 днів. На чужому пристрої після роботи натисніть «Вийти».</div>
+    </div>
+    <div id="invBad" hidden>
+      <h1 class="h">Посилання вже не діє</h1>
+      <div class="sub">Ним уже скористались, минуло 3 дні або надіслано новіше. Увійдіть за кодом — він прийде на вашу пошту.</div>
+      <button class="btn" type="button" id="byCode">Увійти за кодом</button>
+    </div>
+  </div>
+</div></main>
+<script>
+/*SKIN*/
+(function () {
+  "use strict";
+  // заклад, чию сторінку входу відкрили: назва, логотип і вигляд головної сторінки. null — спільна сторінка /vkhid
+  var BIZ = /*BIZ*/null;
+  var $ = function (id) { return document.getElementById(id); };
+  var mail = "", busy = false;
+  function show(s) { ["mail", "code", "pick", "inv"].forEach(function (x) { $("s-" + x).hidden = x !== s; }); }
+  function err(id, inp, t) { $(id).textContent = t || ""; $(id).hidden = !t; if (inp) $(inp).classList.toggle("bad", !!t); }
+  function post(u, b) {
+    return fetch(u, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j._code = r.status; return j; }); })
+      .catch(function () { return { _code: 0, error: "Немає звʼязку. Перевірте інтернет і спробуйте ще раз." }; });
+  }
+  function run(btn, txt, p, done) {
+    if (busy) return; busy = true;
+    var was = btn.textContent; btn.textContent = txt; btn.disabled = true;
+    p().then(function (j) { busy = false; btn.textContent = was; btn.disabled = false; done(j); });
+  }
+
+  if (BIZ) {
+    var L = BIZ.look || {}, T0 = THEMES.filter(function (x) { return x.id === (L.th || "tsyr"); })[0];
+    document.documentElement.style.cssText = SKIN(T0.id, L.acc || (L.th ? T0.acc : "#1E3D31"), L.rad === null || L.rad === undefined ? 2 : L.rad,
+      L.fnt || "'Commissioner',system-ui,sans-serif", "norm").replace(/font-family:var\(--fnt\);/, "");
+    $("bName").textContent = BIZ.name; $("bPlace").textContent = BIZ.place; $("bLogo").src = BIZ.logo; $("brand").hidden = false;
+    if (BIZ.bot) { var ba = document.createElement("a"); ba.href = "https://t.me/" + BIZ.bot; ba.textContent = "боту @" + BIZ.bot; $("bot").textContent = ""; $("bot").appendChild(ba); }
+  }
+
+  // ─── сторінка з листа ───
+  var B = BIZ ? "/" + BIZ.id + "/kabinet/" : "", K = new URLSearchParams(location.search).get("k") || "";
+  var HOME = BIZ ? "/" + BIZ.id + "/vkhid" : "/vkhid";
+  if (BIZ && K) {
+    fetch(B + "api/inv?k=" + encodeURIComponent(K)).then(function (r) { return r.json(); }).then(function (j) {
+      $("who").textContent = j.who; $("role").textContent = j.role;
+      $("invOk").hidden = !j.ok; $("invBad").hidden = !!j.ok; show("inv");
+    }).catch(function () { $("card").textContent = "Немає звʼязку. Оновіть сторінку."; });
+    $("go").onclick = function () {
+      run($("go"), "Заходимо…", function () { return post(B + "api/enter", { k: K }); }, function (j) {
+        if (j._code === 200) return location.replace(B);
+        if (j._code === 410) { $("invOk").hidden = true; $("invBad").hidden = false; return; }
+        err("goErr", null, j.error || "Не вдалося увійти. Спробуйте ще раз.");
+      });
+    };
+    $("byCode").onclick = function () { location.replace(HOME); };
+    return;
+  }
+
+  // ─── вхід за кодом ───
+  var e = (location.search.match(/[?&]e=(\d)/) || [])[1];
+  if (e === "1") { $("note").textContent = "Посилання вже використане або застаріло. Увійдіть за кодом."; $("note").hidden = false; }
+  if (e === "2") { $("note").textContent = "Вхід на цьому пристрої завершено. Увійдіть ще раз."; $("note").hidden = false; }
+  if (e) history.replaceState(null, "", HOME);
+  show("mail");
+  $("s-mail").onsubmit = function (ev) {
+    ev.preventDefault();
+    mail = $("mail").value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(mail)) return err("mailErr", "mail", "Перевірте пошту — має бути як name@example.com");
+    err("mailErr", "mail", "");
+    run($("s-mail").querySelector(".btn"), "Надсилаємо…", function () { return post("/vkhid/api/code", { mail: mail }); }, function (j) {
+      if (j._code !== 200) return err("mailErr", j._code === 400 ? "mail" : null, j.error || "Не вдалося надіслати код. Спробуйте ще раз.");
+      $("mailShow").textContent = mail; $("code").value = ""; err("codeErr", "code", ""); show("code"); $("code").focus();
+    });
+  };
+  $("code").oninput = function () { this.value = this.value.replace(/\D/g, "").slice(0, 6); err("codeErr", "code", ""); };
+  $("s-code").onsubmit = function (ev) {
+    ev.preventDefault();
+    var c = $("code").value;
+    if (c.length !== 6) return err("codeErr", "code", "Введіть усі 6 цифр із листа.");
+    run($("s-code").querySelector(".btn"), "Перевіряємо…", function () { return post("/vkhid/api/enter", { mail: mail, code: c }); }, function (j) {
+      if (j._code !== 200) { $("code").value = ""; $("code").focus(); return err("codeErr", "code", j.error || "Не вдалося увійти. Спробуйте ще раз."); }
+      var here = j.list.filter(function (x) { return BIZ && x.id === BIZ.id; })[0];
+      if (here || j.list.length === 1) return location.replace((here || j.list[0]).url);
+      j.list.forEach(function (x) {
+        var a = document.createElement("a"); a.className = "biz"; a.href = x.url;
+        var im = document.createElement("img"); im.src = x.logo; im.alt = "";
+        var d = document.createElement("span"), n = document.createElement("span"), s = document.createElement("span");
+        n.className = "b1"; s.className = "b2"; n.style.display = s.style.display = "block";
+        n.textContent = x.name; s.textContent = x.role + (x.place ? " · " + x.place : "");
+        d.appendChild(n); d.appendChild(s); a.appendChild(im); a.appendChild(d); $("list").appendChild(a);
+      });
+      show("pick");
+    });
+  };
+  $("other").onclick = function () { show("mail"); $("mail").focus(); };
+  $("again").onclick = function () {
+    run($("again"), "Надсилаємо…", function () { return post("/vkhid/api/code", { mail: mail }); }, function (j) {
+      if (j._code !== 200) return err("codeErr", null, j.error || "Не вдалося надіслати код.");
+      err("codeErr", "code", ""); $("code").value = ""; $("again").textContent = "Новий код надіслано ✓";
+      setTimeout(function () { $("again").textContent = "Надіслати код ще раз"; }, 30000);
+    });
+  };
+})();
+</script>
+</body>
+</html>

@@ -81,6 +81,20 @@ unreachable.*
 *Reminders, reviews, win-back. Reminders a day and an hour before, a rating request
 after the visit, and a message to clients who stopped coming.*
 
+**Сторінка закладу й кабінет.** Клієнт записується на сайті або в боті: база одна. Власник,
+адміністратор і майстер мають окремі кабінети: записи, клієнти, послуги, графіки, вигляд
+сторінки. Статистику за період можна вивантажити в Excel, а бота підключити просто з кабінету.
+
+*Booking page and dashboard. Clients book on the website or in the bot, with one shared database.
+Owners, administrators and staff get separate dashboards: bookings, clients, services, schedules and
+page design. Statistics for any period export to Excel, and the bot is connected from the dashboard.*
+
+**Google Календар.** Записи зʼявляються в календарі майстра, а зайнятий там час закриває запис.
+Перевірено на імітації Google API.
+
+*Google Calendar. Bookings appear in the staff member's calendar, and busy time there closes booking.
+Tested against a mock of the Google API so far.*
+
 ---
 
 ## Як це влаштовано · How it works
@@ -102,11 +116,11 @@ Telegram  ──►  bot.py       довгий опит, сценарії, на�
                                                 the calendar inside Telegram
 ```
 
-**Без зовнішніх бібліотек.** Тільки стандартна бібліотека Python 3.9+: `http.client`,
-`ssl`, `sqlite3`, `hmac`, `threading`. Ставиться на будь-який сервер без `pip`.
+**Майже без зовнішніх бібліотек.** Стандартна бібліотека Python 3.9+: `http.client`,
+`ssl`, `sqlite3`, `hmac`, `threading`. Для фото потрібен Pillow, для відео — ffmpeg, для Google Календаря — openssl.
 
-*No external dependencies. Python 3.9+ standard library only: `http.client`, `ssl`,
-`sqlite3`, `hmac`, `threading`. Installs on any server without `pip`.*
+*Very few dependencies. Python 3.9+ standard library: `http.client`, `ssl`, `sqlite3`, `hmac`,
+`threading`. Photos need Pillow, videos need ffmpeg, Google Calendar needs openssl.*
 
 **Один процес на всіх клієнтів.** `run_all.py` піднімає кожного бота в окремому потоці
 зі своїм конфігом і своєю базою.
