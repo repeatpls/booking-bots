@@ -4,11 +4,12 @@ import subprocess
 import json, os, shutil, sys, tempfile
 from datetime import datetime
 
+import _setup
+
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
 WORK = tempfile.mkdtemp()
-shutil.copy(os.path.join(SRC, "bot.py"), WORK)
-shutil.copy(os.path.join(SRC, "slots.py"), WORK)
-cfg = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8"))
+_setup.code(WORK)
+cfg = _setup.example()
 cfg["token"] = "000:TEST"; cfg["admin_ids"] = [777]
 json.dump(cfg, open(os.path.join(WORK, "config.json"), "w", encoding="utf-8"), ensure_ascii=False)
 
@@ -103,7 +104,8 @@ chosen = t_c[0]
 cb("time:" + chosen); msg("Петро"); msg("+380671111111")
 ok("Записали" in text(), "запис на 90-хвилинну послугу пройшов")
 busy = bot.occupied("oleh")
-ok(len(busy) == 3, "90 хвилин зайняли три слоти по 30 (зайнято %d)" % len(busy))
+start = int(chosen[11:13]) * 60 + int(chosen[14:16])
+ok(busy == {chosen[:10]: [(start, start + 90)]}, "зайнято рівно 90 хвилин (%s)" % busy)
 
 print("\n— чужий час не блокується")
 ok(len(bot.occupied("taras")) == 0, "у Тараса нічого не зайнято")
@@ -144,8 +146,7 @@ print("\n— режим без майстрів (інші ніші)")
 cfg2 = dict(cfg); cfg2.pop("masters")
 cfg2["services"] = [{"id": "dostavka", "name": "Доставка обіду", "price": "250 ₴"}]
 W2 = tempfile.mkdtemp()
-shutil.copy(os.path.join(SRC, "bot.py"), W2)
-shutil.copy(os.path.join(SRC, "slots.py"), W2)
+_setup.code(W2)
 json.dump(cfg2, open(os.path.join(W2, "config.json"), "w", encoding="utf-8"), ensure_ascii=False)
 probe = '''
 import sys, json

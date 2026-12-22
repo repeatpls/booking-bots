@@ -2,13 +2,14 @@
 """Відгуки після візиту і повернення сплячих клієнтів."""
 import json, os, shutil, sys, tempfile
 from datetime import timedelta
+
+import _setup
 R = []
 def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ") + l)
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
 W = tempfile.mkdtemp()
-shutil.copy(os.path.join(SRC, "bot.py"), W)
-shutil.copy(os.path.join(SRC, "slots.py"), W)
+_setup.code(W)
 cfg = json.load(open(os.path.join(SRC, "templates/barbershop.json"), encoding="utf-8"))
 cfg["token"] = "000:TEST"; cfg["admin_ids"] = [777]
 cfg["feedback"] = {"enabled": True, "after_hours": 3,
@@ -90,9 +91,10 @@ b4 = make(104, "Ігор", 1)
 S.clear()
 bot.handle_callback({"id": "1", "data": "fb:%d:2" % b4,
     "message": {"message_id": 7, "chat": {"id": 104}}, "from": {"id": 104}})
-ok(any("що було не так" in t for t in texts(104)), "спитали, що не так")
+ok(any("додати кілька слів" in t for t in texts(104)), "запросили написати, що не так")
 ok(bot.get_state(104)[0] == "fb_text", "чекаємо на текст")
 ok(not [b for b in buttons(104) if b.get("url")], "незадоволеного нікуди не ведемо")
+ok(any("Низька оцінка: 2 з 5" in t for t in texts(777)), "власник дізнався про низьку оцінку одразу")
 
 S.clear()
 bot.handle_message({"chat": {"id": 104, "type": "private"}, "message_id": 9,
@@ -100,8 +102,8 @@ bot.handle_message({"chat": {"id": 104, "type": "private"}, "message_id": 9,
                     "text": "Чекав 40 хвилин"})
 ok(bot.booking_of(b4)["rating_text"] == "Чекав 40 хвилин", "скаргу збережено")
 admin = "\n".join(texts(777))
-ok("Чекав 40 хвилин" in admin and "Низька оцінка" in admin, "власник отримав скаргу")
-ok(any("передали власнику" in t for t in texts(104)), "клієнту відповіли")
+ok("Чекав 40 хвилин" in admin and "Відгук: 2 з 5" in admin, "власник отримав скаргу")
+ok(any("Дякуємо за відгук" in t for t in texts(104)), "клієнту відповіли")
 ok(bot.get_state(104)[0] != "fb_text", "стан знято")
 
 print("— сплячі клієнти")

@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """Робоча група: підключення, сповіщення, оплата і відповіді клієнту."""
 import json, os, shutil, sys, tempfile
+
+import _setup
 R = []
 def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ") + l)
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
 W = tempfile.mkdtemp()
-shutil.copy(os.path.join(SRC, "bot.py"), W)
-shutil.copy(os.path.join(SRC, "slots.py"), W)
+_setup.code(W)
 cfg = json.load(open(os.path.join(SRC, "templates/barbershop.json"), encoding="utf-8"))
 cfg["token"] = "000:TEST"; cfg["admin_ids"] = [777]
 cfg["payment"] = {"mode": "link", "card": "0000 0000 0000 0000",
@@ -24,7 +25,11 @@ def fake_call(m, **p):
         return dict(MEMBER)
     return {"username": "t", "message_id": 1000 + len(S)}
 bot.call = fake_call
-bot.multipart = lambda m, f, **p: {"message_id": 1}
+def fake_multipart(m, fields, files):
+    S.append((m, fields))
+    return {"message_id": 1}
+bot.multipart = fake_multipart
+bot.fetch_file = _setup.receipt                        # файл із Telegram без мережі
 bot.init_db()
 
 GROUP, USER, BOSS, MASTER = -1001234, 42, 777, 555
@@ -76,9 +81,11 @@ ok("вже підключено" in "\n".join(texts(GROUP)), "те саме дл
 
 print("— новий запис летить і в групу, і адміну")
 S.clear()
+DAY = bot.open_days("oleh", "strizhka")[1][0]                  # справжні вільні години: бот перевіряє їх перед записом
+FREE = [x for x, _ in bot.free_times(DAY, "oleh", "strizhka")]
 d = {"service_id": "strizhka", "service_name": "Стрижка", "price": 600,
-     "slot": "2030-03-01T12:00", "name": "Петро", "phone": "+380670000000",
-     "master_id": "majster1", "master_name": "Остап"}
+     "slot": FREE[0], "name": "Петро", "phone": "+380670000000",
+     "master_id": "oleh", "master_name": "Олег"}
 bid = bot.confirm(USER, d, "petro")
 ok(any("Стрижка" in t for t in texts(GROUP)), "група бачить новий запис")
 ok(any("Стрижка" in t for t in texts(BOSS)), "адмін теж бачить")
@@ -90,8 +97,8 @@ with bot.db() as conn:
 bot.handle_message({"chat": {"id": USER, "type": "private"}, "message_id": 90,
                     "from": {"id": USER, "username": "petro"},
                     "photo": [{"file_id": "AAA"}]})
-copied = [p["chat_id"] for m, p in S if m == "copyMessage"]
-ok(GROUP in copied, "скрін переслано в групу")
+copied = [p["chat_id"] for m, p in S if m == "sendPhoto"]
+ok(str(GROUP) in copied, "скрін переслано в групу")
 gb = []
 for m, p in S:
     if p.get("chat_id") == GROUP:
@@ -172,8 +179,8 @@ bot.set_setting("group_id", GROUP)
 bot.CFG["admin_ids"] = [BOSS]
 S.clear()
 d2 = {"service_id": "strizhka", "service_name": "Стрижка", "price": 600,
-      "slot": "2030-04-01T12:00", "name": "Орест", "phone": "+380670000001",
-      "master_id": "majster1", "master_name": "Остап"}
+      "slot": FREE[4], "name": "Орест", "phone": "+380670000001",
+      "master_id": "oleh", "master_name": "Олег"}
 b2 = bot.confirm(50, d2, "orest")
 with bot.db() as conn:
     conn.execute("UPDATE bookings SET deposit=200, paid=0 WHERE id=?", (b2,))
@@ -213,7 +220,7 @@ ok(not paid_msgs, "клієнту вдруге не писали про опла
 
 print("— відмова теж закриває кнопки всюди")
 S.clear()
-b3 = bot.confirm(51, dict(d2, name="Богдан", slot="2030-04-02T12:00"), "bohdan")
+b3 = bot.confirm(51, dict(d2, name="Богдан", slot=FREE[8]), "bohdan")
 with bot.db() as conn:
     conn.execute("UPDATE bookings SET deposit=200, paid=0 WHERE id=?", (b3,))
 bot.handle_callback({"id": "4", "data": "paid:%d" % b3,
@@ -224,7 +231,7 @@ bot.handle_callback({"id": "5", "data": "payno:%d" % b3,
     "from": {"id": MASTER, "first_name": "Остап"}})
 edits = [p.get("chat_id") for m, p in S if m == "editMessageText"]
 ok(len(edits) == 2, "обидві копії закрито й після відмови (%d)" % len(edits))
-ok(any("не бачить надходження" in (p.get("text") or "")
+ok(any("просить у клієнта квитанцію" in (p.get("text") or "")
        for m, p in S if m == "editMessageText"), "написано, що саме сталось")
 ok(any("квитанцію" in (p.get("text") or "")
        for m, p in S if p.get("chat_id") == 51), "клієнта попросили квитанцію")

@@ -5,13 +5,14 @@
 сторінку входу й віддає 200 — і запис зникає без жодної помилки.
 """
 import io, json, os, shutil, sys, tempfile
+
+import _setup
 R = []
 def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ") + l)
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
 W = tempfile.mkdtemp()
-shutil.copy(os.path.join(SRC, "bot.py"), W)
-shutil.copy(os.path.join(SRC, "slots.py"), W)
+_setup.code(W)
 cfg = json.load(open(os.path.join(SRC, "templates/barbershop.json"), encoding="utf-8"))
 cfg["token"] = "000:TEST"; cfg["admin_ids"] = [777]
 cfg["sheet_webhook"] = "https://script.google.com/macros/s/TEST/exec"

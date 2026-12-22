@@ -5,11 +5,11 @@ import threading, urllib.parse
 from datetime import datetime, timedelta
 from http.server import ThreadingHTTPServer
 
+import _setup
+
 W = tempfile.mkdtemp()
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-for f in ("web.py", "slots.py", "bot.py", "kab.py", "media.py"):
-    shutil.copy(os.path.join(SRC, f), W)
-shutil.copy(os.path.join(SRC, "miniapp.html"), W)
+_setup.code(W)
 os.makedirs(os.path.join(W, "clients", "lezo"))
 
 TOKEN = "111:AAA"
@@ -222,8 +222,8 @@ ok("function service_price" in page and "sv.by[mid]" in page,
    "ціна береться з прайсу саме цього майстра")
 ok('id="f-depbox"' in page and "classList.toggle(\"hide\"" in page,
    "передоплата вмикається без перемальовування форми")
-ok(page.count("showAdd()") == 2,
-   "showAdd викликається лише з кнопки «плюс», а не з полів")
+ok(page.count("{ showAdd(); }") == 2,
+   "showAdd викликається лише з двох кнопок, а не з полів")
 ok("form.price = service_price(form.service, form.master)" in page,
    "при зміні майстра ціна перераховується")
 ok(".plus::before" in page and "translate(-50%,-50%)" in page,

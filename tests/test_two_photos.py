@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
 """Дві картинки в картці майстра: портрет і аркуш робіт."""
 import json, os, shutil, sys, tempfile
+
+import _setup
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
 R = []
 def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ") + l)
 
 W = tempfile.mkdtemp()
-shutil.copy(os.path.join(SRC, "bot.py"), W)
-shutil.copy(os.path.join(SRC, "slots.py"), W)
-c = json.load(open("/mnt/user-data/uploads/bot lids/clients/kontur/config.json", encoding="utf-8"))
+_setup.code(W)
+c = _setup.example("tattoo")
 c["token"] = "000:TEST"; c["admin_ids"] = [1]
 for i, m in enumerate(c["masters"], 1):
     m.pop("photo", None)
@@ -60,7 +61,7 @@ ok(len(albums) == 1, "рівно один альбом (%d)" % len(albums))
 media = albums[0]["media"]
 ok(len(media) == 2, "в альбомі дві картинки (%d)" % len(media))
 ok(UP == ["majster1.jpg", "majster1_roboty.jpg"], "спершу портрет, потім аркуш робіт")
-ok("Остап" in media[0]["caption"] and "Графік" in media[0]["caption"],
+ok(c["masters"][0]["name"] in media[0]["caption"] and "Графік" in media[0]["caption"],
    "опис із графіком — підписом альбому")
 ok("caption" not in media[1], "на другій картинці підпису нема")
 btns = [p for m, p in S if m == "sendMessage" and p.get("reply_markup")]

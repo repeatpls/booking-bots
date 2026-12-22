@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """Вміст сторінки з кабінету: чернетка, публікація, фото й відео."""
 import io, json, os, shutil, sqlite3, subprocess, sys, tempfile, threading, time, urllib.request, urllib.error
+
+import _setup
 R = []
 def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ") + l)
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 W = tempfile.mkdtemp()
-for f in ("web.py", "slots.py", "miniapp.html", "kab.py", "media.py"):
-    shutil.copy(os.path.join(SRC, f), W)
+_setup.code(W)
 d = os.path.join(W, "clients", "lezo"); os.makedirs(d)
 json.dump({"token": "1:secret", "business": "ЛЕЗО", "admin_ids": [77], "timezone": "Europe/Kyiv",
            "contacts": {"phone": "+380671009240"}, "services": [], "masters": []},

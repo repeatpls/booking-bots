@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 """Бот: /kabinet дає посилання; зміни з кабінету доходять до групи й клієнта."""
 import json, os, shutil, sqlite3, sys, tempfile
+
+import _setup
 R = []
 def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ") + l)
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 W = tempfile.mkdtemp()
-for f in ("bot.py", "slots.py", "kab.py"):
-    shutil.copy(os.path.join(SRC, f), W)
+_setup.code(W)
 d = os.path.join(W, "clients", "lezo"); os.makedirs(d)
 cfg = {"token": "1:x", "business": "ЛЕЗО", "admin_ids": [77], "timezone": "Europe/Kyiv",
        "miniapp_url": "https://botlids.duckdns.org/lezo/", "services": [{"id": "cut", "name": "Стрижка", "duration": 60}],
@@ -16,9 +17,9 @@ sys.argv = [sys.argv[0], d]; sys.path.insert(0, W)
 import bot
 SENT, NOTES = [], []
 bot.send = lambda chat, text, keyboard=None, **k: SENT.append((chat, text, keyboard))
-bot.notify = lambda text, keyboard=None, client_chat=None, booking_id=None: NOTES.append(text)
+bot.notify = lambda text, keyboard=None, client_chat=None, booking_id=None, **k: NOTES.append(text)
 bot.sheet_send = lambda *a, **k: None
-bot.call = lambda method, **k: {"status": "member"} if k.get("user_id") == 55 else {"status": "left"}
+bot.call = lambda method, **k: {"status": "creator"} if k.get("user_id") == 55 else {"status": "left"}
 bot.init_db()
 bot.set_setting("group_id", "-100")
 
@@ -29,9 +30,9 @@ ok(url.startswith("https://botlids.duckdns.org/lezo/kabinet/?t="), "власни
 con = sqlite3.connect(d + "/zayavky.db")
 ok(con.execute("SELECT uid FROM web_login").fetchone()[0] == 77, "ключ записано для нього")
 bot.send_kabinet(55)
-ok("inline_keyboard" in json.dumps(SENT[-1][2] or {}), "учасник робочої групи теж")
+ok("inline_keyboard" in json.dumps(SENT[-1][2] or {}), "власник робочої групи теж")
 bot.send_kabinet(99)
-ok(SENT[-1][1].startswith("Кабінет — лише"), "чужим — відмова")
+ok(SENT[-1][2] is None and "за поштою" in SENT[-1][1], "решті — лише вхід за поштою, без посилання")
 
 print("— події з кабінету")
 con.execute("INSERT INTO bookings(chat_id, service, slot, name, phone, status, master_name) VALUES(321,'Стрижка','2026-12-24T17:00+02:00','Петро','+380501112233','new','Тарас')")

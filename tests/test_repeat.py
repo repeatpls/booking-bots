@@ -3,10 +3,13 @@
 import json, os, shutil, sys, tempfile
 from datetime import timedelta
 
+from datetime import timedelta
+
+import _setup
+
 W = tempfile.mkdtemp(); SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
-shutil.copy(os.path.join(SRC, "bot.py"), W)
-shutil.copy(os.path.join(SRC, "slots.py"), W)
-cfg = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8"))
+_setup.code(W)
+cfg = _setup.example()
 cfg["token"] = "000:TEST"
 cfg["admin_ids"] = [777]
 cfg["loyalty"] = {"repeat_discount": 10}
@@ -33,6 +36,10 @@ def newest():
     with bot.db() as conn:
         return conn.execute("SELECT * FROM bookings ORDER BY id DESC"
                             " LIMIT 1").fetchone()
+def past(bid):
+    """Цей візит уже відбувся: знижка рахується лише за такі."""
+    with bot.db() as conn:
+        conn.execute("UPDATE bookings SET slot=? WHERE id=?", ((bot.now() - timedelta(days=9 + bid)).isoformat(timespec="minutes"), bid))
 def texts():
     return [p.get("text", "") for m, p in S
             if m in ("sendMessage", "editMessageText")
@@ -48,11 +55,11 @@ def buttons():
     return []
 
 print("— рахунок знижки")
-ok(bot.discount_price("700 ₴", 10) == bot.money(630), "700 → 630")
-ok(bot.discount_price("від 6 500 ₴", 10) == "від " + bot.money(5850),
-   "«від» зберігається: %s" % bot.discount_price("від 6 500 ₴", 10))
-ok(bot.discount_price("безкоштовно", 10) is None, "на безкоштовне знижки немає")
-ok(bot.discount_price("700 ₴", 0) is None, "вимкнена знижка нічого не рахує")
+ok(bot.slots.cut_price("700 ₴", 10) == bot.money(630), "700 → 630")
+ok(bot.slots.cut_price("від 6 500 ₴", 10) == "від " + bot.money(5850),
+   "«від» зберігається: %s" % bot.slots.cut_price("від 6 500 ₴", 10))
+ok(bot.slots.cut_price("безкоштовно", 10) is None, "на безкоштовне знижки немає")
+ok(bot.slots.cut_price("700 ₴", 0) is None, "вимкнена знижка нічого не рахує")
 ok(bot.norm_phone("+380 67 123-45-67") == bot.norm_phone("0671234567"),
    "різні написання того самого номера збігаються")
 
@@ -73,12 +80,14 @@ ok(first, "перший запис пройшов")
 ok(first and "−10" not in first[0], "на першому записі знижки немає")
 
 print("— привітання при поверненні")
+past(1)
 S.clear()
 msg("/start")
 t = last()
 ok("З поверненням" in t and "Петро" in t, "бот упізнав і привітався")
-ok("знижка 10%" in t, "сказав про знижку")
-ok(bot.visit_count(USER[0]) == 1, "візит порахований")
+ok("знижка — 10%" in t, "сказав про знижку")
+with bot.db() as conn:
+    ok(bot.slots.visits_of(conn, "+380671112233", bot.now().isoformat()) == 1, "візит порахований")
 
 print("— повторний запис на себе")
 S.clear()
@@ -110,7 +119,7 @@ cb("time:" + slot3); cb("who:self"); cb("data:edit")
 ok("ім'я" in last().lower(), "питаємо імʼя наново")
 msg("Петро К."); msg("+380671112233")
 row = newest()
-ok(row and row["name"] == "Петро К.", "нове імʼя збережено")
+ok(row and row["name"] == "Петро Коваль", "для відомого номера лишається імʼя з картки клієнта")
 ok(row and row["discount"] == 10, "знижка для свого лишилась")
 
 print("— запис на іншу людину, якої немає в базі")
@@ -128,6 +137,7 @@ ok(row["discount"] == 0, "новій людині знижки немає")
 ok(bot.parse_money(row["price"]) == bot.parse_money(full), "ціна повна")
 
 print("— запис на іншу людину, яка вже в базі")
+past(row["id"])
 S.clear()
 bot.clear_state(USER[0])
 slot5 = bot.free_times(day, M["id"], SID)[4][0]
@@ -137,7 +147,7 @@ msg("Андрій Новий"); msg("0509998877")
 with bot.db() as conn:
     row = conn.execute("SELECT * FROM bookings ORDER BY id DESC LIMIT 1").fetchone()
 ok(row["discount"] == 10, "своєму по номеру знижка нарахована")
-ok(any("базі" in t for t in texts()), "клієнту пояснили, за що знижка")
+ok(any("Знижка постійного клієнта" in t for t in texts()), "клієнту пояснили, за що знижка")
 
 print("— знижку можна вимкнути")
 bot.CFG["loyalty"] = {"repeat_discount": 0}

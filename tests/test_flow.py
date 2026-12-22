@@ -2,11 +2,12 @@
 """Прогін сценарію запису без мережі: виклики Telegram підмінені заглушкою."""
 import json, os, shutil, sys, tempfile
 
+import _setup
+
 WORK = tempfile.mkdtemp()
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
-shutil.copy(os.path.join(SRC, "bot.py"), WORK)
-shutil.copy(os.path.join(SRC, "slots.py"), WORK)
-cfg = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8"))
+_setup.code(WORK)
+cfg = _setup.example()
 cfg["token"] = "000:TEST"
 cfg["admin_ids"] = [777]
 json.dump(cfg, open(os.path.join(WORK, "config.json"), "w", encoding="utf-8"))
@@ -106,11 +107,17 @@ results.append(ok(rows[0]["name"] == "Петро" and rows[0]["phone"] == "+3806
 results.append(ok(any(p.get("chat_id") == 777 for m, p in SENT if m == "sendMessage"),
                   "адміну надіслано сповіщення"))
 
+def starts_at(busy, iso):
+    """Чи починається зайнятий проміжок саме з цієї години."""
+    m = int(iso[11:13]) * 60 + int(iso[14:16])
+    return any(a == m for a, b in busy.get(iso[:10], []))
+
+
 # 9. зайнятий слот більше не пропонується
 slot_iso = chosen[5:]
 mid = masters[0][4:] if masters else ""
 busy = bot.occupied(mid)
-results.append(ok(slot_iso in busy or any(slot_iso in str(x) for x in busy),
+results.append(ok(starts_at(busy, slot_iso),
                   "слот позначено зайнятим"))
 cb("act:book")
 if masters:
@@ -122,7 +129,7 @@ results.append(ok(chosen not in last_buttons(), "зайнятий час зни�
 msg("/skasuvaty")
 results.append(ok("скасовано" in last_text(), "скасування працює"))
 busy = bot.occupied(mid)
-results.append(ok(not (slot_iso in busy or any(slot_iso in str(x) for x in busy)),
+results.append(ok(not (starts_at(busy, slot_iso)),
                   "слот звільнився після скасування"))
 
 # 11. запитання адміну

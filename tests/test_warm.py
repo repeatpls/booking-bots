@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """Фото вивантажуються один раз при старті, клієнт чекає нуль секунд."""
 import json, os, shutil, sys, tempfile
+
+import _setup
 R = []
 def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ") + l)
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
 W = tempfile.mkdtemp()
-shutil.copy(os.path.join(SRC, "bot.py"), W)
-shutil.copy(os.path.join(SRC, "slots.py"), W)
+_setup.code(W)
 cfg = json.load(open(os.path.join(SRC, "templates/barbershop.json"), encoding="utf-8"))
 cfg["token"] = "000:TEST"; cfg["admin_ids"] = [777]
 json.dump(cfg, open(W + "/config.json", "w", encoding="utf-8"), ensure_ascii=False)

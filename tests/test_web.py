@@ -2,16 +2,14 @@
 """Сервер розкладу: підпис Telegram, права доступу, дані по днях."""
 import hashlib, hmac, json, os, shutil, sqlite3, sys, tempfile, time, urllib.parse
 from datetime import datetime, timedelta
+
+import _setup
 R = []
 def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ") + l)
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
 W = tempfile.mkdtemp()
-shutil.copy(os.path.join(SRC, "web.py"), W)
-shutil.copy(os.path.join(SRC, "slots.py"), W)
-shutil.copy(os.path.join(SRC, "miniapp.html"), W)
-shutil.copy(os.path.join(SRC, "kab.py"), W)
-shutil.copy(os.path.join(SRC, "media.py"), W)
+_setup.code(W)
 
 TOKEN_A = "111:AAA-token-lezo"
 TOKEN_B = "222:BBB-token-kontur"
@@ -34,13 +32,15 @@ def make_client(name, token, admins, masters, rows):
                   " username, comment) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", r)
     c.commit(); c.close()
 
-D1 = "2026-12-05"
+_n = datetime.now()                      # наступний місяць: дати завжди попереду й в одному місяці
+MON = "%d-%02d" % (_n.year + _n.month // 12, _n.month % 12 + 1)
+D1 = MON + "-05"
 make_client("lezo", TOKEN_A, [777],
             [{"id": "ostap", "name": "Остап", "tg_id": 501},
              {"id": "artem", "name": "Артем"}],
             [("Стрижка", D1 + "T11:00", "Петро", "+3801", "new", "ostap", "Остап", "600 ₴", 60, 200, 1, "petro", ""),
              ("Борода", D1 + "T12:30", "Іван", "+3802", "new", "artem", "Артем", "400 ₴", 40, 0, 0, "", ""),
-             ("Комплекс", "2026-12-09T15:00", "Тарас", "+3803", "new", "ostap", "Остап", "900 ₴", 90, 0, 0, "", ""),
+             ("Комплекс", MON + "-09T15:00", "Тарас", "+3803", "new", "ostap", "Остап", "900 ₴", 90, 0, 0, "", ""),
              ("Скасований", D1 + "T16:00", "Хтось", "+3804", "cancelled", "ostap", "Остап", "600 ₴", 60, 0, 0, "", "")])
 make_client("kontur", TOKEN_B, [888], [{"id": "lev", "name": "Лев"}],
             [("Тату", D1 + "T13:00", "Орест", "+3809", "new", "lev", "Лев", "6000 ₴", 180, 1800, 0, "", "")])
@@ -134,12 +134,12 @@ ok(web.client_cfg("нема") is None, "неіснуючий клієнт — н
 ok(web.client_cfg("lezo") is not None, "справжній клієнт знайдений")
 
 print("— дані за місяць")
-a, b = web.month_bounds("2026-12")
+a, b = web.month_bounds(MON)
 rows = [r for r in web.rows_for("lezo", a, b) if r["status"] == "new"]
 ok(len(rows) == 3, "три активні записи за грудень (%d)" % len(rows))
 days = {}
 for r in rows: days[r["slot"][:10]] = days.get(r["slot"][:10], 0) + 1
-ok(days.get(D1) == 2 and days.get("2026-12-09") == 1, "розподіл по днях вірний")
+ok(days.get(D1) == 2 and days.get(MON + "-09") == 1, "розподіл по днях вірний")
 
 print("— дані за день")
 day = [r for r in web.rows_for("lezo", D1 + "T00:00", D1 + "T23:59")]
@@ -200,19 +200,19 @@ while base.weekday() != 0:
     base += timedelta(days=1)
 DAY = base.isoformat()
 nowdt = datetime.now()
-free = slots.free_times(fcfg, DAY, fcfg["masters"][0], None, set(), nowdt)
+free = slots.free_times(fcfg, DAY, fcfg["masters"][0], None, {}, nowdt)
 ok([t[1] for t in free] == ["10:00", "11:00", "12:00", "13:00"],
    "повний робочий день розбитий на години (%s)" % [t[1] for t in free])
-busy1 = {DAY + "T11:00"}
+busy1 = {DAY: [(660, 720)]}
 free = slots.free_times(fcfg, DAY, fcfg["masters"][0], None, busy1, nowdt)
 ok([t[1] for t in free] == ["10:00", "12:00", "13:00"], "зайнята година зникла")
 sat = (base + timedelta(days=5)).isoformat()
-ok(slots.free_times(fcfg, sat, fcfg["masters"][0], None, set(), nowdt) == [],
+ok(slots.free_times(fcfg, sat, fcfg["masters"][0], None, {}, nowdt) == [],
    "у вихідний вільних годин немає")
 off = dict(fcfg["masters"][0], days_off=[DAY])
-ok(slots.free_times(fcfg, DAY, off, None, set(), nowdt) == [],
+ok(slots.free_times(fcfg, DAY, off, None, {}, nowdt) == [],
    "особистий вихідний майстра поважається")
-late = slots.free_times(fcfg, DAY, fcfg["masters"][1], None, set(), nowdt)
+late = slots.free_times(fcfg, DAY, fcfg["masters"][1], None, {}, nowdt)
 ok([t[1] for t in late] == ["12:00", "13:00"], "свій графік майстра враховано")
 
 print("— довгий запис забирає кілька клітинок")
@@ -225,8 +225,8 @@ make_client("dovhyi", "333:CCC", [999],
 dcfg = web.client_cfg("dovhyi")
 dcfg.update({k: v for k, v in fcfg.items() if k != "masters"})
 busy = web.busy_by_master(dcfg, "dovhyi", DAY + "T00:00", DAY + "T23:59")
-ok(busy.get("lev") == {DAY + "T11:00", DAY + "T12:00", DAY + "T13:00"},
-   "тригодинний сеанс закрив три клітинки (%s)" % sorted(busy.get("lev", [])))
+ok(busy.get("lev") == {DAY: [(660, 840)]},
+   "тригодинний сеанс зайняв рівно три години (%s)" % busy.get("lev"))
 fd = web.free_day(dcfg, DAY, busy, None, nowdt)
 ok(len(fd) == 1 and fd[0]["times"] == ["10:00"],
    "лишилась єдина вільна година (%s)" % fd)

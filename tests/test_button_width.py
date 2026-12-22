@@ -2,13 +2,14 @@
 """Обхід усіх екранів і перевірка, що жоден напис на кнопці не задовгий."""
 import json, os, shutil, sys, tempfile
 
+import _setup
+
 LIMIT = 34
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
 
 def audit(cfg_path, title):
     W = tempfile.mkdtemp()
-    shutil.copy(os.path.join(SRC, "bot.py"), W)
-    shutil.copy(os.path.join(SRC, "slots.py"), W)
+    _setup.code(W)
     c = json.load(open(cfg_path, encoding="utf-8"))
     c["token"] = "000:TEST"; c["admin_ids"] = [1]
     json.dump(c, open(W + "/config.json", "w", encoding="utf-8"), ensure_ascii=False)
@@ -71,8 +72,8 @@ def audit(cfg_path, title):
     return not bad
 
 import sys as _s
-paths = [("/mnt/user-data/outputs/kontur_230039.json", "ТАТУ (новий)"),
-         ("/home/claude/bot/config.json", "БАРБЕРШОП")]
+paths = [(os.path.join(SRC, "templates", n + ".json"), t) for n, t in
+         (("tattoo", "ТАТУ"), ("barbershop", "БАРБЕРШОП"), ("salon", "САЛОН"))]
 res = [audit(p, t) for p, t in paths]
 print("\n" + ("ВСЕ ВМІЩАЄТЬСЯ" if all(res) else "Є ЗАДОВГІ НАПИСИ"))
 _s.exit(0 if all(res) else 1)

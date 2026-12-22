@@ -2,13 +2,14 @@
 """Записи, збережені без часової зони (зроблені на Windows), не ламають бота."""
 import json, os, shutil, sys, tempfile
 from datetime import timedelta
+
+import _setup
 R = []
 def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ") + l)
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
 W = tempfile.mkdtemp()
-shutil.copy(os.path.join(SRC, "bot.py"), W)
-shutil.copy(os.path.join(SRC, "slots.py"), W)
+_setup.code(W)
 c = json.load(open(os.path.join(SRC, "templates/tattoo.json"), encoding="utf-8"))
 c["token"] = "000:TEST"; c["admin_ids"] = [1]
 c["reminders"] = {"enabled": True, "before": [1440, 60]}
@@ -22,7 +23,7 @@ bot.init_db()
 ok(bot.tz() is not None, "часова зона в цьому середовищі є")
 
 # запис, збережений БЕЗ зони — рівно те, що приїхало з Windows
-slot_naive = (bot.now() + timedelta(hours=24)).replace(
+slot_naive = (bot.now() + timedelta(hours=2)).replace(
     tzinfo=None, second=0, microsecond=0).isoformat(timespec="minutes")
 ok("+" not in slot_naive, "рядок справді без зони: %s" % slot_naive)
 
@@ -30,7 +31,7 @@ with bot.db() as conn:
     conn.execute("INSERT INTO bookings(id, chat_id, service, slot, name, phone,"
                  " status, created, deposit, paid, minutes)"
                  " VALUES(1,9,'Середнє тату',?, 'Петро','+380670000000','new',?,0,0,240)",
-                 (slot_naive, bot.now().isoformat(timespec="seconds")))
+                 (slot_naive, (bot.now() - timedelta(days=3)).isoformat(timespec="seconds")))
 
 print("— нагадування")
 try:

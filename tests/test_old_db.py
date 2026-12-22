@@ -6,13 +6,14 @@
 IndexError саме на екрані запису — і це виглядає як зависання.
 """
 import json, os, shutil, sqlite3, sys, tempfile
+
+import _setup
 R = []
 def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ") + l)
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
 W = tempfile.mkdtemp()
-shutil.copy(os.path.join(SRC, "bot.py"), W)
-shutil.copy(os.path.join(SRC, "slots.py"), W)
+_setup.code(W)
 c = json.load(open(os.path.join(SRC, "templates/barbershop.json"), encoding="utf-8"))
 c["token"] = "000:TEST"; c["admin_ids"] = [1]
 c["payment"] = {"mode": "card", "card": "0000 0000 0000 0000",

@@ -1,16 +1,17 @@
 # -*- coding: utf-8 -*-
 import json, os, shutil, sys, tempfile
+
+import _setup
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
 R = []
 def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ") + l)
 
 W = tempfile.mkdtemp()
-shutil.copy(os.path.join(SRC, "bot.py"), W)
-shutil.copy(os.path.join(SRC, "slots.py"), W)
-c = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8"))
+_setup.code(W)
+c = _setup.example()
 c["token"] = "000:TEST"; c["admin_ids"] = [1]
 json.dump(c, open(W + "/config.json", "w", encoding="utf-8"), ensure_ascii=False)
-shutil.copy("/home/claude/covers/barbershop.jpg", W + "/cover.jpg")
+open(W + "/cover.jpg", "wb").write(b"\xff\xd8\xff" + os.urandom(32))
 
 sys.argv = [sys.argv[0], W]; sys.path.insert(0, W)
 import bot
@@ -34,7 +35,7 @@ print("— /start")
 msg("/start")
 ph = photos()
 ok(len(ph) == 1, "старт прийшов картинкою")
-ok("Барбершоп ЛЕЗО" in ph[0]["caption"], "привітання стало підписом")
+ok(c["business"] in ph[0]["caption"], "привітання стало підписом")
 ds = [b["callback_data"] for r in ph[0]["reply_markup"]["inline_keyboard"] for b in r]
 ok("act:book" in ds and "act:masters" in ds, "кнопки меню під картинкою")
 ok(len(UP) == 1, "файл вивантажено один раз")
@@ -54,8 +55,7 @@ ok(any(str(p.get("photo", "")).startswith("FID_") for m, p in S if m == "sendPho
 
 print("\n— без cover.jpg нічого не ламається")
 W2 = tempfile.mkdtemp()
-shutil.copy(os.path.join(SRC, "bot.py"), W2)
-shutil.copy(os.path.join(SRC, "slots.py"), W2)
+_setup.code(W2)
 json.dump(c, open(W2 + "/config.json", "w", encoding="utf-8"), ensure_ascii=False)
 import subprocess
 probe = ("import sys\nsys.argv=[sys.argv[0],%r];sys.path.insert(0,%r)\nimport bot\n"

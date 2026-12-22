@@ -2,13 +2,14 @@
 """Кабінет працівників: вхід посиланням з бота, записи, додати, перенести, скасувати."""
 import json, os, shutil, sqlite3, sys, tempfile, threading, time, urllib.request, urllib.error
 from datetime import datetime, timedelta
+
+import _setup
 R = []
 def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ") + l)
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 W = tempfile.mkdtemp()
-for f in ("web.py", "slots.py", "miniapp.html", "kab.py", "media.py"):
-    shutil.copy(os.path.join(SRC, f), W)
+_setup.code(W)
 open(os.path.join(W, "kabinet.html"), "w").write("<!doctype html><title>kab</title>")
 
 d = os.path.join(W, "clients", "lezo"); os.makedirs(d)
@@ -66,7 +67,7 @@ print("— вхід")
 c, j, h = call("/lezo/kabinet/api/me")
 ok(c == 401, "без входу даних немає")
 c, j, h = call("/lezo/kabinet/")
-ok(c == 200 and b"kab" in j, "сторінка кабінету віддається")
+ok(c == 200 and "Кабінет</title>".encode() in j, "сторінка кабінету віддається, у вкладці назва закладу")
 c, j, h = call("/lezo/kabinet/?t=" + "x" * 30)
 ok(c == 302 and h.get("Location", "").endswith("?e=1") and "Set-Cookie" not in h, "чужий ключ не пускає")
 tok = kab.new_login(os.path.join(W, "clients"), "lezo", 77)
@@ -84,7 +85,7 @@ ok("Set-Cookie" not in h, "ключ старший за 10 хвилин не д�
 
 print("— дані")
 c, j, h = call("/lezo/kabinet/api/me", cookie=COOK)
-ok(c == 200 and j["owner"] and [m["short"] for m in j["masters"]] == ["Олег", "Тарас"], "заклад, майстри, власник")
+ok(c == 200 and j["me"]["role"] == "owner" and [m["short"] for m in j["masters"]] == ["Олег", "Тарас"], "заклад, майстри, власник")
 ok("secret" not in json.dumps(j), "без токена бота")
 c, j, h = call("/lezo/kabinet/api/rows?a=%s&b=%s" % (TOM, TOM), cookie=COOK)
 ok(c == 200 and len(j["rows"]) == 1 and j["rows"][0]["name"] == "Петро", "записи дня з іменем і телефоном")
@@ -104,7 +105,8 @@ c, j, h = call("/lezo/kabinet/api/add", {"name": "Іван", "phone": "067123456
 ok(c == 200 and j["id"] == 2, "запис додано")
 con = sqlite3.connect(d + "/zayavky.db"); con.row_factory = sqlite3.Row
 r = con.execute("SELECT * FROM bookings WHERE id=2").fetchone()
-ok(r["announced"] == 0 and r["source"] == "Ігор" and r["price"] == "500 ₴", "бот повідомить групу; ціна майстра")
+WHO = call("/lezo/kabinet/api/me", cookie=COOK)[1]["me"]["name"]          # автора бере сервер із входу, а не з запиту
+ok(r["announced"] == 0 and r["source"] == WHO and r["price"] == "500 ₴", "бот повідомить групу; ціна майстра")
 c, j, h = call("/lezo/kabinet/api/add", {"name": "X", "phone": "0671234567", "service": "cut",
              "master": "taras", "day": TOM, "time": "16:00"})
 ok(c == 401, "без входу не додає")
@@ -125,7 +127,7 @@ r = con.execute("SELECT * FROM bookings WHERE id=1").fetchone()
 ok(c == 200 and r["master_id"] == "taras" and r["price"] == "500 ₴" and "T17:00" in r["slot"], "перенесено до іншого майстра")
 ok(con.execute("SELECT COUNT(*) FROM reminders WHERE booking_id=1").fetchone()[0] == 0, "нагадування підуть заново")
 ev = con.execute("SELECT kind, by FROM web_events ORDER BY id").fetchall()
-ok([tuple(e) for e in ev] == [("move", "працівник"), ("move", "Ігор")], "бот отримає подію для групи й клієнта")
+ok([tuple(e) for e in ev] == [("move", WHO), ("move", WHO)], "бот отримає подію для групи й клієнта")
 
 print("— скасувати")
 c, j, h = call("/lezo/kabinet/api/cancel", {"id": 1, "by": "Ігор"}, cookie=COOK)
@@ -147,7 +149,7 @@ r = con.execute("SELECT name FROM bookings WHERE id=?", (j["id"],)).fetchone()
 ok(r[0] == "Іван", "той самий номер — імʼя з бази, а не нове")
 c, j, h = call("/lezo/kabinet/api/note", {"phone": "0501112233", "note": "Просить тихо", "by": "Олег"}, cookie=COOK)
 r = con.execute("SELECT note, note_by FROM clients WHERE phone='501112233'").fetchone()
-ok(c == 200 and r[0] == "Просить тихо" and r[1] == "Олег", "нотатка зберігається з автором")
+ok(c == 200 and r[0] == "Просить тихо" and r[1] == WHO, "нотатка зберігається з автором із входу")
 c, j, h = call("/lezo/kabinet/api/client", {"name": "Олена", "phone": "0937776655", "tg": "@olena"}, cookie=COOK)
 ok(c == 200, "новий клієнт без запису")
 c, j, h = call("/lezo/kabinet/api/client", {"name": "Хтось", "phone": "+380937776655"}, cookie=COOK)

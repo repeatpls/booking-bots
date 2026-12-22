@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """Вихід із запитання і підтвердження оплати скріном."""
 import json, os, shutil, sys, tempfile
+
+import _setup
 R = []
 def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ") + l)
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
 W = tempfile.mkdtemp()
-shutil.copy(os.path.join(SRC, "bot.py"), W)
-shutil.copy(os.path.join(SRC, "slots.py"), W)
+_setup.code(W)
 cfg = json.load(open(os.path.join(SRC, "templates/tattoo.json"), encoding="utf-8"))
 cfg["token"] = "000:TEST"; cfg["admin_ids"] = [777]
 cfg["payment"] = {"mode": "link", "card": "0000 0000 0000 0000",
@@ -18,7 +19,11 @@ sys.argv = [sys.argv[0], W]; sys.path.insert(0, W)
 import bot
 S = []
 bot.call = lambda m, **p: (S.append((m, p)) or {"username": "t", "message_id": 1})
-bot.multipart = lambda m, f, **p: {"message_id": 1}
+def fake_multipart(m, fields, files):
+    S.append((m, fields))
+    return {"message_id": 1}
+bot.multipart = fake_multipart
+bot.fetch_file = _setup.receipt                        # файл із Telegram без мережі
 bot.init_db()
 
 USER = 42
@@ -69,13 +74,12 @@ with bot.db() as conn:
 bot.ask_payment(USER, 1, d)
 t = "\n".join(texts())
 ok("квитанцію" in t or "квитанці" in t, "на екрані оплати просять квитанцію")
-ok("скрін" in t, "і скрін теж названо")
 ok("0000 0000 0000 0000" in t, "номер картки на місці")
 
 print("— те саме на екрані «Мій запис»")
 S.clear(); bot.screen_my_booking(USER, None)
 t = "\n".join(texts())
-ok("скрін" in t and "квитанц" in t, "у «Мій запис» прохання теж є")
+ok("квитанц" in t, "у «Мій запис» прохання теж є")
 
 print("— клієнт надсилає скрін")
 S.clear()
@@ -83,9 +87,8 @@ bot.handle_message({"chat": {"id": USER}, "message_id": 77,
                     "from": {"id": USER, "username": "petro"},
                     "photo": [{"file_id": "AAA"}]})
 ok(any("Отримали" in t for t in texts()), "клієнту відповіли, що отримали")
-copied = [p for m, p in S if m == "copyMessage"]
-ok(copied and copied[0]["chat_id"] == 777, "скрін переслано адміну")
-ok(copied and copied[0]["message_id"] == 77, "переслано саме те повідомлення")
+copied = [p for m, p in S if m == "sendPhoto"]
+ok(copied and copied[0]["chat_id"] == "777", "скрін переслано адміну")
 admin_t = "\n".join(texts(777))
 ok("#1" in admin_t and "Петро" in admin_t, "адмін бачить, до якого запису скрін")
 admin_b = [b[1] for b in buttons(777)]
@@ -95,14 +98,14 @@ print("— квитанція файлом теж приймається")
 S.clear()
 bot.handle_message({"chat": {"id": USER}, "message_id": 78,
                     "from": {"id": USER}, "document": {"file_id": "BBB"}})
-ok([p for m, p in S if m == "copyMessage"], "документ переслано так само")
+ok([p for m, p in S if m == "sendPhoto"], "документ переслано так само")
 
 print("— скрін без запису не губиться мовчки")
 S.clear()
 bot.handle_message({"chat": {"id": 999}, "message_id": 80,
                     "from": {"id": 999}, "photo": [{"file_id": "CCC"}]})
 ok(any("нема до чого" in t for t in texts(999)), "бот пояснив, що робити")
-ok(not [p for m, p in S if m == "copyMessage"], "адміну зайвого не слали")
+ok(not [p for m, p in S if m == "sendPhoto"], "адміну зайвого не слали")
 
 print("— повторний скрін після оплати")
 with bot.db() as conn:
@@ -111,7 +114,7 @@ S.clear()
 bot.handle_message({"chat": {"id": USER}, "message_id": 81,
                     "from": {"id": USER}, "photo": [{"file_id": "DDD"}]})
 ok(any("уже оплачено" in t for t in texts()), "сказали, що вже все оплачено")
-ok(not [p for m, p in S if m == "copyMessage"], "адміна вдруге не турбували")
+ok(not [p for m, p in S if m == "sendPhoto"], "адміна вдруге не турбували")
 
 
 print("— ціна числом у конфігурації не валить бота")

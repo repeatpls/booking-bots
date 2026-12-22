@@ -2,13 +2,14 @@
 """Нагадування за 24 години і за годину."""
 import json, os, shutil, sys, tempfile
 from datetime import datetime, timedelta
+
+import _setup
 R = []
 def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ") + l)
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
 W = tempfile.mkdtemp()
-shutil.copy(os.path.join(SRC, "bot.py"), W)
-shutil.copy(os.path.join(SRC, "slots.py"), W)
+_setup.code(W)
 c = json.load(open(os.path.join(SRC, "templates/tattoo.json"), encoding="utf-8"))
 c["token"] = "000:TEST"; c["admin_ids"] = [777]
 c["reminders"] = {"enabled": True, "before": [1440, 60]}
@@ -46,7 +47,7 @@ print("— за 24 години")
 S.clear(); at(SLOT - timedelta(hours=24))
 ok(bot.reminders_tick(force=True) == 1, "нагадування надіслано")
 t = texts()[0]
-ok("завтра" in t, "сказано, що завтра")
+ok("завтра" in t.lower(), "сказано, що завтра")
 ok("Середнє тату" in t and "Остап" in t, "видно послугу й майстра")
 ok("900 ₴" in t.replace(" ", " ") and "не надійшла" in t, "нагадано про передоплату")
 ok("<code>0000 1111 2222 3333</code>" in t, "картка для копіювання")
@@ -57,16 +58,16 @@ print("— двічі не шлеться")
 S.clear(); at(SLOT - timedelta(hours=23))
 ok(bot.reminders_tick(force=True) == 0, "повторно те саме нагадування не йде")
 
-print("— за годину")
-S.clear(); at(SLOT - timedelta(minutes=60))
+print("— за дві години")
+S.clear(); at(SLOT - timedelta(hours=2))
 ok(bot.reminders_tick(force=True) == 1, "друге нагадування надіслано")
-ok("за 1 годину" in texts()[0], "сказано, що за годину")
+ok("Сьогодні" in texts()[0], "сказано, що сьогодні")
 
 print("— після оплати передоплату не згадує")
 with bot.db() as conn:
     conn.execute("UPDATE bookings SET paid=1 WHERE id=1")
-    conn.execute("DELETE FROM reminders WHERE booking_id=1 AND minutes=60")
-S.clear(); at(SLOT - timedelta(minutes=60))
+    conn.execute("DELETE FROM reminders WHERE booking_id=1 AND minutes=-2")
+S.clear(); at(SLOT - timedelta(hours=2))
 bot.reminders_tick(force=True)
 ok("не надійшла" not in texts()[0], "оплаченому клієнту про гроші не пишуть")
 
@@ -76,7 +77,7 @@ with bot.db() as conn:
 S.clear(); at(SLOT - timedelta(hours=10))
 n = bot.reminders_tick(force=True)
 ok(n == 0, "після довгого простою добове нагадування не шлеться навздогін")
-ok(bot.reminder_sent(1, 1440), "але позначається як закрите, щоб не випливло пізніше")
+ok(bot.reminder_sent(1, -1), "але позначається як закрите, щоб не випливло пізніше")
 
 print("— скасований запис не нагадує")
 with bot.db() as conn:
@@ -87,15 +88,14 @@ ok(bot.reminders_tick(force=True) == 0, "скасованому нагадува
 
 print("— вимкнені нагадування")
 W2 = tempfile.mkdtemp()
-shutil.copy(os.path.join(SRC, "bot.py"), W2)
-shutil.copy(os.path.join(SRC, "slots.py"), W2)
-c2 = dict(c); c2.pop("reminders")
+_setup.code(W2)
+c2 = dict(c, reminders={"enabled": False})
 json.dump(c2, open(W2 + "/config.json", "w", encoding="utf-8"), ensure_ascii=False)
 import subprocess
 probe = ("import sys\nsys.argv=[sys.argv[0],%r];sys.path.insert(0,%r)\nimport bot\n"
-         "print('MINS', bot.reminder_minutes())\n") % (W2, W2)
+         "print('ON', bot.slots.rem_rules(bot.CFG)['on'])\n") % (W2, W2)
 o = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True)
-ok("MINS []" in o.stdout, "без блоку reminders нагадування вимкнені")
+ok("ON 0" in o.stdout, "нагадування можна вимкнути в налаштуваннях")
 
 print("\n%d з %d" % (sum(R), len(R)))
 sys.exit(0 if all(R) else 1)

@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
 """Передоплата: режим посилання, режим Telegram Payments, вимкнено."""
 import json, os, shutil, subprocess, sys, tempfile
+
+import _setup
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
 R = []
 def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ") + l)
 
 def boot(payment):
     W = tempfile.mkdtemp()
-    shutil.copy(os.path.join(SRC, "bot.py"), W)
-    shutil.copy(os.path.join(SRC, "slots.py"), W)
+    _setup.code(W)
     c = json.load(open(os.path.join(SRC, "templates/tattoo.json"), encoding="utf-8"))
     c["token"] = "000:TEST"; c["admin_ids"] = [777]
     if payment is not None: c["payment"] = payment

@@ -59,6 +59,7 @@ def ensure(conn):
             conn.execute("ALTER TABLE staff ADD COLUMN %s %s" % (c, decl))
     conn.execute("""CREATE TABLE IF NOT EXISTS staff_inv(
         h TEXT PRIMARY KEY, staff TEXT, created REAL, used INTEGER DEFAULT 0)""")
+    conn.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)")
     clients_table(conn)
     conn.execute("""CREATE TABLE IF NOT EXISTS web_events(
         id INTEGER PRIMARY KEY AUTOINCREMENT, booking_id INTEGER, kind TEXT,

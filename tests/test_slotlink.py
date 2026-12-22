@@ -3,11 +3,12 @@
 import json, os, shutil, sys, tempfile
 from datetime import datetime, timedelta
 
+import _setup
+
 W = tempfile.mkdtemp()
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корінь репозиторію
-shutil.copy(os.path.join(SRC, "bot.py"), W)
-shutil.copy(os.path.join(SRC, "slots.py"), W)
-cfg = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8"))
+_setup.code(W)
+cfg = _setup.example()
 cfg["token"] = "000:TEST"
 cfg["admin_ids"] = [777]
 json.dump(cfg, open(os.path.join(W, "config.json"), "w", encoding="utf-8"))

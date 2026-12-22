@@ -2,13 +2,14 @@
 """Запис із сайту: тільки те, що й так видно в боті; запис лягає в базу для бота."""
 import json, os, shutil, sqlite3, sys, tempfile, threading, urllib.request, urllib.error
 from datetime import datetime, timedelta
+
+import _setup
 R = []
 def ok(c, l): R.append(bool(c)); print(("  OK   " if c else "  ПАДІННЯ ") + l)
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 W = tempfile.mkdtemp()
-for f in ("web.py", "slots.py", "miniapp.html", "kab.py", "media.py"):
-    shutil.copy(os.path.join(SRC, f), W)
+_setup.code(W)
 
 def make_client(name, rows):
     d = os.path.join(W, "clients", name)
@@ -75,7 +76,7 @@ c, j, h = call("/lezo/site/days?s=cut")
 ok(c == 200 and TOM in j["days"], "дні з вільними годинами")
 
 print("— сторінка й фото")
-open(os.path.join(W, "site.html"), "w").write("<!doctype html><title>site</title>")
+open(os.path.join(W, "site.html"), "w").write("<!doctype html><title>x</title></head><body>site</body>")
 req = urllib.request.urlopen(BASE + "/lezo/site/", timeout=10)
 ok(req.status == 200 and b"site" in req.read(), "сторінка закладу віддається")
 try:

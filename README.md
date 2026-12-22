@@ -149,16 +149,17 @@ server, not in the interface: a client physically cannot retrieve anyone's phone
 ## Тести · Tests
 
 ```
+python3 tests/run.py              # усі тести · all tests
 python3 tests/test_flow.py        # повний сценарій запису · full booking flow
 python3 tests/test_slotlink.py    # дотик по вільній годині · tap-to-book from the calendar
 python3 tests/test_repeat.py      # повторні клієнти та знижка · returning clients and discount
 ```
 
-569 перевірок у 25 файлах. Тести писалися не для галочки, а після кожної реальної
+Понад 730 перевірок у 30 файлах. Потрібен Pillow, мережа не потрібна. Тести писалися не для галочки, а після кожної реальної
 поломки: витік файлових дескрипторів, зависання на мертвих зʼєднаннях, мовчазна
 втрата рядків у черзі до Google Таблиці, запис на годину, яку щойно зайняв інший.
 
-*569 assertions across 25 files. These were not written for show but after each real
+*More than 730 assertions across 30 files. Pillow is required, network access is not. These were not written for show but after each real
 failure: a file-descriptor leak, hangs on dead pooled connections, rows silently lost
 from the Google Sheets queue, and a booking taken for an hour someone had just filled.*
 
